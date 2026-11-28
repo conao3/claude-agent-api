@@ -1,4 +1,12 @@
-# Claude Agent API
+<p align="center"><img src="docs/assets/banner.png" alt="claude-agent-api: GraphQL server and Python client for running Claude agents over HTTP and WebSocket" width="880"></p>
+
+<p align="center"><strong>GraphQL server and Python client for running Claude agents over HTTP and WebSocket</strong></p>
+
+<p align="center"><a href="https://github.com/conao3/claude-agent-api/actions/workflows/ci.yml"><img src="https://github.com/conao3/claude-agent-api/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI"></a> <a href="LICENSE"><img src="https://img.shields.io/github/license/conao3/claude-agent-api" alt="License"></a> <a href="https://github.com/conao3/claude-agent-api/stargazers"><img src="https://img.shields.io/github/stars/conao3/claude-agent-api?style=flat" alt="GitHub stars"></a></p>
+
+<p align="center"><a href="#setup">Setup</a> | <a href="#development">Development</a> | <a href="#api">API</a> | <a href="#scripts">Scripts</a></p>
+
+<h1>claude-agent-api</h1>
 
 GraphQL server and Python client for Claude Agent API.
 
