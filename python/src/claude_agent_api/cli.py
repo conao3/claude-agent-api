@@ -1,5 +1,7 @@
 import asyncio
 
+from claude_agent_sdk import ClaudeSDKError
+
 from .client import ClaudeAgentClient
 from .config import get_claude_cli_path
 from .models import AssistantMessage, ResultMessage
@@ -51,10 +53,10 @@ async def interactive_mode(client: ClaudeAgentClient, model: str | None = None):
                     print(
                         f"Cost: ${message.total_cost_usd:.6f}, Duration: {message.duration_ms:.0f}ms\n"
                     )
-        except KeyboardInterrupt:
+        except (KeyboardInterrupt, EOFError):
             print("\nExiting...")
             break
-        except Exception as e:
+        except (ClaudeSDKError, ValueError) as e:
             print(f"Error: {e}")
 
 
