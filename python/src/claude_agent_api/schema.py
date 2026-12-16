@@ -1,10 +1,12 @@
 from collections.abc import AsyncGenerator
+from contextlib import aclosing
 from typing import Annotated
 
 import strawberry
+from graphql import GraphQLError
+from strawberry.types import Info
 
-from .client import ClaudeAgentClient
-from .config import get_claude_cli_path
+from .client import AgentOperationError, ClaudeAgentClient
 from .models import (
     AssistantMessage as AssistantMessageModel,
 )
@@ -33,15 +35,15 @@ from .models import (
     UserMessageReplay as UserMessageReplayModel,
 )
 
-_global_client: ClaudeAgentClient | None = None
+
+def _client(info: Info) -> ClaudeAgentClient:
+    return info.context["agent"]
 
 
-def get_global_client() -> ClaudeAgentClient:
-    global _global_client
-    if _global_client is None:
-        cli_path = get_claude_cli_path()
-        _global_client = ClaudeAgentClient(cli_path=cli_path)
-    return _global_client
+def _graphql_error(exc: Exception) -> GraphQLError:
+    if isinstance(exc, AgentOperationError):
+        return GraphQLError(str(exc), extensions={"code": exc.code})
+    return GraphQLError("The agent request failed.", extensions={"code": "AGENT_ERROR"})
 
 
 @strawberry.experimental.pydantic.type(model=SessionResultModel)
@@ -142,46 +144,47 @@ class Query:
 @strawberry.type
 class Mutation:
     @strawberry.mutation
-    async def create_session(self, model: str | None = None) -> SessionResult:
-        client = get_global_client()
-        result = await client.create_session(model)
-        return SessionResult.from_pydantic(result)
+    async def create_session(self, info: Info, model: str | None = None) -> SessionResult:
+        try:
+            result = await _client(info).create_session(model)
+            return SessionResult.from_pydantic(result)
+        except Exception as exc:  # noqa: BLE001 - Do not expose raw SDK errors over GraphQL.
+            raise _graphql_error(exc) from None
 
     @strawberry.mutation
-    async def run_prompt(self, prompt: str, model: str | None = None) -> PromptResult:
-        cli_path = get_claude_cli_path()
-        client = ClaudeAgentClient(
-            model=model or "claude-sonnet-4-5-20250929", cli_path=cli_path
-        )
+    async def run_prompt(self, info: Info, prompt: str, model: str | None = None) -> PromptResult:
         try:
-            result = await client.run_prompt(prompt, model)
+            result = await _client(info).run_prompt(prompt, model)
             return PromptResult.from_pydantic(result)
-        finally:
-            await client.close()
+        except Exception as exc:  # noqa: BLE001 - Do not expose raw SDK errors over GraphQL.
+            raise _graphql_error(exc) from None
 
 
 @strawberry.type
 class Subscription:
     @strawberry.subscription
     async def send_message(
-        self, session_id: str, prompt: str
+        self, info: Info, session_id: str, prompt: str
     ) -> AsyncGenerator[Message]:
-        client = get_global_client()
-        async for message in client.send_message(session_id, prompt):
-            if isinstance(message, AssistantMessageModel):
-                yield AssistantMessage.from_pydantic(message)
-            elif isinstance(message, UserMessageModel):
-                yield UserMessage.from_pydantic(message)
-            elif isinstance(message, UserMessageReplayModel):
-                yield UserMessageReplay.from_pydantic(message)
-            elif isinstance(message, ResultMessageModel):
-                yield ResultMessage.from_pydantic(message)
-            elif isinstance(message, SystemMessageModel):
-                yield SystemMessage.from_pydantic(message)
-            elif isinstance(message, PartialAssistantMessageModel):
-                yield PartialAssistantMessage.from_pydantic(message)
-            elif isinstance(message, CompactBoundaryMessageModel):
-                yield CompactBoundaryMessage.from_pydantic(message)
+        try:
+            async with aclosing(_client(info).send_message(session_id, prompt)) as messages:
+                async for message in messages:
+                    if isinstance(message, AssistantMessageModel):
+                        yield AssistantMessage.from_pydantic(message)
+                    elif isinstance(message, UserMessageModel):
+                        yield UserMessage.from_pydantic(message)
+                    elif isinstance(message, UserMessageReplayModel):
+                        yield UserMessageReplay.from_pydantic(message)
+                    elif isinstance(message, ResultMessageModel):
+                        yield ResultMessage.from_pydantic(message)
+                    elif isinstance(message, SystemMessageModel):
+                        yield SystemMessage.from_pydantic(message)
+                    elif isinstance(message, PartialAssistantMessageModel):
+                        yield PartialAssistantMessage.from_pydantic(message)
+                    elif isinstance(message, CompactBoundaryMessageModel):
+                        yield CompactBoundaryMessage.from_pydantic(message)
+        except Exception as exc:  # noqa: BLE001 - Do not expose raw SDK errors over GraphQL.
+            raise _graphql_error(exc) from None
 
 
 schema = strawberry.Schema(query=Query, mutation=Mutation, subscription=Subscription)

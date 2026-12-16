@@ -2,111 +2,180 @@ import {
   query,
   type SDKMessage,
   type SDKAssistantMessage,
+  type SDKUserMessage,
+  type SDKUserMessageReplay,
+  type SDKResultMessage,
+  type SDKPartialAssistantMessage,
+  type SDKCompactBoundaryMessage,
 } from "@anthropic-ai/claude-agent-sdk";
+import { GraphQLError } from "graphql";
 
-type CreateSessionArgs = {
-  model?: string | null | undefined;
-};
+const DEFAULT_MODEL = "claude-sonnet-4-5-20250929";
+type OpenQuery = (
+  params: Parameters<typeof query>[0],
+) => AsyncIterable<SDKMessage>;
+type ModelArgs = { model?: string | null };
+type SendMessageArgs = { sessionId: string; prompt: string };
+export type SystemEvent = Exclude<
+  Extract<SDKMessage, { type: "system" }>,
+  SDKCompactBoundaryMessage
+>;
+export type StreamMessage =
+  | (Omit<SDKAssistantMessage, "message"> & { message: string })
+  | SDKUserMessage
+  | SDKUserMessageReplay
+  | SDKResultMessage
+  | SystemEvent
+  | SDKPartialAssistantMessage
+  | SDKCompactBoundaryMessage;
 
-type CreateSessionResult = {
-  sessionId: string;
-};
-
-export async function createSession(
-  args: CreateSessionArgs,
-): Promise<CreateSessionResult> {
-  const session = query({
-    prompt: "hi",
-    options: { model: args.model || "claude-sonnet-4-5-20250929" },
-  });
-
-  let sessionId: string | undefined;
-  for await (const msg of session) {
-    if (msg.type === "system" && msg.subtype === "init") {
-      sessionId = msg.session_id;
-      break;
-    }
-  }
-
-  await session.return();
-
-  if (!sessionId) {
-    throw new Error("Failed to get session ID");
-  }
-
-  return { sessionId };
+function error(message: string, code: string): GraphQLError {
+  return new GraphQLError(message, { extensions: { code } });
 }
 
-type SendMessageArgs = {
-  sessionId: string;
-  prompt: string;
-};
+function required(value: string, field: string): void {
+  if (!value.trim())
+    throw error(field + " must not be blank.", "BAD_USER_INPUT");
+}
 
-type SendMessageResult =
-  | Exclude<SDKMessage, SDKAssistantMessage>
-  | (Omit<SDKAssistantMessage, "message"> & { message: string });
+function successful(result: SDKResultMessage | undefined) {
+  if (!result) throw error("The agent returned no result.", "AGENT_NO_RESULT");
+  if (result.subtype !== "success" || result.is_error) {
+    throw error("The agent reported a failed turn.", "AGENT_ERROR");
+  }
+  return result;
+}
 
-export async function* sendMessage(
-  args: SendMessageArgs,
-): AsyncGenerator<SendMessageResult> {
-  const session = query({
-    prompt: args.prompt,
-    options: { model: "claude-sonnet-4-5-20250929", resume: args.sessionId },
-  });
-
-  for await (const msg of session) {
-    if (msg.type === "assistant") {
-      yield {
+function toStreamMessage(msg: SDKMessage): StreamMessage | undefined {
+  switch (msg.type) {
+    case "assistant":
+      return {
         ...msg,
         message: msg.message.content
-          .filter((b) => b.type === "text")
-          .map((b) => b.text)
+          .filter((block) => block.type === "text")
+          .map((block) => block.text)
           .join(""),
       };
-      continue;
-    }
-    yield msg;
+    case "user":
+    case "result":
+    case "stream_event":
+    case "system":
+      return msg;
   }
-
-  await session.return();
 }
 
-type RunPromptArgs = {
-  prompt: string;
-  model?: string | null | undefined;
-};
-
-type RunPromptResult = {
-  result: string;
-  sessionId: string;
-  totalCostUsd: number;
-  durationMs: number;
-};
-
-export async function runPrompt(args: RunPromptArgs): Promise<RunPromptResult> {
-  let result: Extract<SDKMessage, { type: "result" }> | undefined;
-  for await (const msg of query({
-    prompt: args.prompt,
-    options: { model: args.model || "claude-sonnet-4-5-20250929" },
-  })) {
-    if (msg.type === "result") result = msg;
+export function createAgent(openQuery: OpenQuery = query) {
+  async function* messages(
+    prompt: string,
+    options: NonNullable<Parameters<typeof query>[0]["options"]>,
+    controller: AbortController,
+    requestSignal?: AbortSignal,
+  ): AsyncGenerator<SDKMessage> {
+    const abort = () => controller.abort();
+    requestSignal?.addEventListener("abort", abort, { once: true });
+    if (requestSignal?.aborted) abort();
+    try {
+      if (controller.signal.aborted) return;
+      // for-await calls return() when its consumer exits early. Abort also
+      // wakes an SDK read already waiting when a WebSocket closes.
+      for await (const msg of openQuery({
+        prompt,
+        options: { ...options, abortController: controller },
+      })) {
+        if (controller.signal.aborted) break;
+        yield msg;
+      }
+    } catch {
+      if (!controller.signal.aborted) {
+        throw error("The agent request failed.", "AGENT_ERROR");
+      }
+    } finally {
+      requestSignal?.removeEventListener("abort", abort);
+    }
   }
 
-  if (!result || result.subtype !== "success") {
-    throw new Error(`Error from agent: ${result?.subtype ?? "no result"}`);
+  async function createSession(args: ModelArgs, signal?: AbortSignal) {
+    let result: SDKResultMessage | undefined;
+    for await (const msg of messages(
+      "hi",
+      { model: args.model || DEFAULT_MODEL },
+      new AbortController(),
+      signal,
+    )) {
+      if (msg.type === "result") result = msg;
+    }
+    return { sessionId: successful(result).session_id };
   }
 
-  return {
-    result: result.result,
-    sessionId: result.session_id,
-    totalCostUsd: result.total_cost_usd,
-    durationMs: result.duration_ms,
-  };
+  async function runPrompt(
+    args: ModelArgs & { prompt: string },
+    signal?: AbortSignal,
+  ) {
+    required(args.prompt, "prompt");
+    let result: SDKResultMessage | undefined;
+    for await (const msg of messages(
+      args.prompt,
+      { model: args.model || DEFAULT_MODEL },
+      new AbortController(),
+      signal,
+    )) {
+      if (msg.type === "result") result = msg;
+    }
+    const complete = successful(result);
+    return {
+      result: complete.result,
+      sessionId: complete.session_id,
+      totalCostUsd: complete.total_cost_usd,
+      durationMs: complete.duration_ms,
+    };
+  }
+
+  function sendMessage(
+    args: SendMessageArgs,
+    signal?: AbortSignal,
+  ): AsyncIterableIterator<StreamMessage> {
+    required(args.prompt, "prompt");
+    required(args.sessionId, "sessionId");
+    const controller = new AbortController();
+    const stream = (async function* () {
+      let complete = false;
+      for await (const msg of messages(
+        args.prompt,
+        {
+          model: DEFAULT_MODEL,
+          resume: args.sessionId,
+          includePartialMessages: true,
+        },
+        controller,
+        signal,
+      )) {
+        const event = toStreamMessage(msg);
+        if (!event) continue;
+        if (event.type === "result") complete = true;
+        yield event;
+      }
+      if (!complete && !controller.signal.aborted) {
+        throw error("The agent returned no result.", "AGENT_NO_RESULT");
+      }
+    })();
+    return {
+      [Symbol.asyncIterator]() {
+        return this;
+      },
+      next: () => stream.next(),
+      return: () => {
+        controller.abort();
+        return stream.return(undefined);
+      },
+    };
+  }
+
+  return { createSession, runPrompt, sendMessage };
 }
 
 export const SUPPORTED_MODELS = [
   {
-    value: "claude-sonnet-4-5-20250929",
+    value: DEFAULT_MODEL,
     displayName: "Claude Sonnet 4.5",
     description: "Most intelligent model",
   },

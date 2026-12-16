@@ -1,8 +1,7 @@
 import asyncio
+from contextlib import aclosing
 
-from claude_agent_sdk import ClaudeSDKError
-
-from .client import ClaudeAgentClient
+from .client import DEFAULT_MODEL, AgentOperationError, ClaudeAgentClient
 from .config import get_claude_cli_path
 from .models import AssistantMessage, ResultMessage
 
@@ -19,14 +18,15 @@ async def run_prompt_command(
 
 async def send_message_command(client: ClaudeAgentClient, session_id: str, prompt: str):
     print(f"Sending message to session {session_id}...")
-    async for message in client.send_message(session_id, prompt):
-        if isinstance(message, AssistantMessage):
-            print(f"Assistant: {message.message}")
-        elif isinstance(message, ResultMessage):
-            if message.result:
-                print(f"\nResult: {message.result}")
-            print(f"Cost: ${message.total_cost_usd:.6f}")
-            print(f"Duration: {message.duration_ms:.0f}ms")
+    async with aclosing(client.send_message(session_id, prompt)) as messages:
+        async for message in messages:
+            if isinstance(message, AssistantMessage):
+                print(f"Assistant: {message.message}")
+            elif isinstance(message, ResultMessage):
+                if message.result:
+                    print(f"\nResult: {message.result}")
+                print(f"Cost: ${message.total_cost_usd:.6f}")
+                print(f"Duration: {message.duration_ms:.0f}ms")
 
 
 async def interactive_mode(client: ClaudeAgentClient, model: str | None = None):
@@ -43,20 +43,21 @@ async def interactive_mode(client: ClaudeAgentClient, model: str | None = None):
             if not prompt.strip():
                 continue
 
-            async for message in client.send_message(session.session_id, prompt):
-                if isinstance(message, AssistantMessage):
-                    if message.message:
-                        print(message.message)
-                elif isinstance(message, ResultMessage):
-                    if message.result:
-                        print(f"\nResult: {message.result}")
-                    print(
-                        f"Cost: ${message.total_cost_usd:.6f}, Duration: {message.duration_ms:.0f}ms\n"
-                    )
+            async with aclosing(client.send_message(session.session_id, prompt)) as messages:
+                async for message in messages:
+                    if isinstance(message, AssistantMessage):
+                        if message.message:
+                            print(message.message)
+                    elif isinstance(message, ResultMessage):
+                        if message.result:
+                            print(f"\nResult: {message.result}")
+                        print(
+                            f"Cost: ${message.total_cost_usd:.6f}, Duration: {message.duration_ms:.0f}ms\n"
+                        )
         except (KeyboardInterrupt, EOFError):
             print("\nExiting...")
             break
-        except (ClaudeSDKError, ValueError) as e:
+        except (AgentOperationError, ValueError) as e:
             print(f"Error: {e}")
 
 
@@ -66,6 +67,7 @@ async def main_async():
     parser = argparse.ArgumentParser(description="Claude Agent API Client")
     parser.add_argument("--model", help="Claude model to use")
     parser.add_argument("--cli-path", help="Path to Claude Code CLI")
+    parser.add_argument("--timeout", type=float, help="Per-turn agent timeout in seconds")
 
     subparsers = parser.add_subparsers(dest="command", help="Commands")
 
@@ -83,9 +85,12 @@ async def main_async():
     args = parser.parse_args()
 
     cli_path = args.cli_path or get_claude_cli_path()
-    client = ClaudeAgentClient(
-        model=args.model or "claude-sonnet-4-5-20250929", cli_path=cli_path
-    )
+    try:
+        client = ClaudeAgentClient(
+            model=args.model or DEFAULT_MODEL, cli_path=cli_path, timeout=args.timeout
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
 
     try:
         if args.command == "prompt":
@@ -96,6 +101,8 @@ async def main_async():
             await interactive_mode(client, args.model)
         else:
             parser.print_help()
+    except AgentOperationError as exc:
+        parser.exit(1, f"{exc.code}: {exc}\n")
     finally:
         await client.close()
 

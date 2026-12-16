@@ -25,6 +25,7 @@
         devShells.default = pkgs.mkShell {
           packages = [
             pkgs.bun
+            pkgs.ruff
             python
             pkgs.uv
           ];

@@ -10,15 +10,15 @@
 
 GraphQL server and Python client for Claude Agent API.
 
-**TypeScript Server:** Built with Bun, GraphQL Yoga, and Pothos. Uses Claude Agent SDK V2 interface (preview) with WebSocket subscriptions for streaming responses.
+**TypeScript Server:** Built with Bun, GraphQL Yoga, and Pothos. Uses the Claude Agent SDK with WebSocket subscriptions for streaming responses.
 
-**Python Client:** Type-safe GraphQL client with Pydantic models for all API interactions.
+**Python:** Standalone GraphQL server and local SDK client with Pydantic response models.
 
 ## Setup
 
 ```bash
 nix develop
-bun install
+make ts-install
 ```
 
 ### Authentication
@@ -56,13 +56,15 @@ Get your API key from https://console.anthropic.com/settings/keys
 ## Development
 
 ```bash
-bun run dev
+make ts-dev
 ```
 
 Server runs on:
 
 - HTTP: http://localhost:4000/graphql
-- WebSocket: ws://localhost:4000/graphql
+- WebSocket: ws://localhost:4000/graphql (subprotocol: `graphql-transport-ws`)
+
+Both servers expose `GET /health` with HTTP 200 and `{"status":"ok"}`. This is a liveness check only: it does not start the SDK, check credentials, or make an agent request. These development servers do not authenticate callers. Keep them on a trusted local network or behind an appropriate access boundary.
 
 ## API
 
@@ -114,29 +116,12 @@ Execute a prompt and get the result (non-streaming).
 
 - `prompt` (required): The prompt to execute
 - `model` (optional): Claude model to use (default: `claude-sonnet-4-5-20250929`)
-- `sessionId` (optional): Resume an existing session
 
 **Start a new session:**
 
 ```graphql
 mutation {
   runPrompt(prompt: "Remember this number: 42") {
-    result
-    sessionId
-    totalCostUsd
-    durationMs
-  }
-}
-```
-
-**Resume a session:**
-
-```graphql
-mutation {
-  runPrompt(
-    prompt: "What number did I ask you to remember?"
-    sessionId: "session-id-from-previous-call"
-  ) {
     result
     sessionId
     totalCostUsd
@@ -164,6 +149,8 @@ Send a message and receive streaming responses.
 - `SystemMessage` - System messages
 - `PartialAssistantMessage` - Streaming partial messages
 - `CompactBoundaryMessage` - Conversation compaction boundary
+
+A streamed SDK result can report a failed turn through `ResultMessage.isError`. A transport error or a missing terminal result instead ends the operation with a GraphQL error. Agent error responses expose stable codes such as `BAD_USER_INPUT`, `AGENT_ERROR`, or `AGENT_NO_RESULT`, not raw SDK diagnostics. To stop receiving events and release the active turn, complete the subscription or close its WebSocket. Python only resumes sessions created by the current server/client instance and rejects concurrent turns on the same session.
 
 **Example:**
 
@@ -219,21 +206,7 @@ mutation {
 }
 ```
 
-Continue conversation with sessionId:
-
-```graphql
-mutation {
-  runPrompt(
-    prompt: "Show me the first file"
-    sessionId: "session-id-from-previous"
-  ) {
-    result
-    sessionId
-    totalCostUsd
-    durationMs
-  }
-}
-```
+To continue a conversation, use the streaming flow below.
 
 ### Option 2: Using sendMessage (Streaming via WebSocket)
 
@@ -336,6 +309,7 @@ Fields: `type`, `subtype`, `uuid`, `sessionId`
 - `bun run dev` - Start development server with watch mode
 - `bun run start` - Start production server
 - `bun run type-check` - Run TypeScript type checking
+- `bun run test` - Run synthetic HTTP and WebSocket tests (no agent credentials needed)
 
 ### Python
 
@@ -362,6 +336,7 @@ make python-server
 Server runs on:
 
 - HTTP: http://localhost:4001/graphql
+- WebSocket: ws://localhost:4001/graphql (subprotocol: `graphql-transport-ws`)
 
 Or run directly:
 
@@ -377,17 +352,13 @@ uv run claude-agent-server
 uv run claude-agent-api prompt "List files in current directory"
 ```
 
-2. **Send message to existing session:**
+2. **Interactive mode** (retains the session for subsequent prompts in the same process):
 
 ```bash
-uv run claude-agent-api message <session-id> "Show me the first file"
+uv run claude-agent-api --timeout 60 interactive
 ```
 
-3. **Interactive mode:**
-
-```bash
-uv run claude-agent-api interactive
-```
+Run the `uv` commands from the `python` directory. The optional timeout is in seconds per turn. Requests are not automatically retried: they may already have executed or changed the conversation when a connection fails or a timeout expires.
 
 Or using Make:
 
@@ -399,9 +370,10 @@ make python-run ARGS='interactive'
 #### Python API
 
 ```python
+from contextlib import aclosing
 from claude_agent_api import ClaudeAgentClient, AssistantMessage, ResultMessage
 
-client = ClaudeAgentClient()
+client = ClaudeAgentClient(timeout=60)
 
 result = await client.run_prompt("Hello, Claude!")
 print(result.result)
@@ -409,16 +381,17 @@ print(result.session_id)
 print(result.total_cost_usd)
 
 session = await client.create_session()
-async for message in client.send_message(session.session_id, "What is 2+2?"):
-    if isinstance(message, AssistantMessage):
-        print(message.message)
-    elif isinstance(message, ResultMessage):
-        print(f"Cost: ${message.total_cost_usd}")
+async with aclosing(client.send_message(session.session_id, "What is 2+2?")) as messages:
+    async for message in messages:
+        if isinstance(message, AssistantMessage):
+            print(message.message)
+        elif isinstance(message, ResultMessage):
+            print(f"Cost: ${message.total_cost_usd}")
 
 await client.close()
 ```
 
-All response types are validated using Pydantic models for type safety.
+Responses are validated with Pydantic. Wrap a stream in `aclosing` if the consumer can exit early. `AgentOperationError.code` distinguishes a timeout (`AGENT_TIMEOUT`) from agent failures and invalid input. Run the credential-free Python tests with `make python-test`.
 
 ## memo
 

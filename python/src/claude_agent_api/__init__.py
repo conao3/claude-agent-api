@@ -1,4 +1,4 @@
-from .client import ClaudeAgentClient
+from .client import AgentOperationError, ClaudeAgentClient
 from .models import (
     AssistantMessage,
     CompactBoundaryMessage,
@@ -14,6 +14,7 @@ from .models import (
 )
 
 __all__ = [
+    "AgentOperationError",
     "AssistantMessage",
     "ClaudeAgentClient",
     "CompactBoundaryMessage",
