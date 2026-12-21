@@ -14,6 +14,11 @@ GraphQL server and Python client for Claude Agent API.
 
 **Python:** Standalone GraphQL server and local SDK client with Pydantic response models.
 
+## Installation
+
+Install the GraphQL server for Bun with `npm install claude-agent-api`.
+Install the Python client and server with `uv add claude-agent-api` or `pip install claude-agent-api`.
+
 ## Setup
 
 ```bash
@@ -396,3 +401,8 @@ Responses are validated with Pydantic. Wrap a stream in `aclosing` if the consum
 ## memo
 
 - ref: https://github.com/anthropics/claude-agent-sdk-python/blob/main/src/claude_agent_sdk/_internal/transport/subprocess_cli.py
+
+## Release
+
+Run `gh workflow run release.yml --ref master -f version_bump=patch` from the repository root.
+Choose `minor` or `major` for a larger bump. The workflow updates both packages together, pushes the commit and tag, publishes to npm and PyPI via OIDC, and creates a GitHub Release.

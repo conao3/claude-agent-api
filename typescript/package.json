@@ -23,5 +23,22 @@
   },
   "overrides": {
     "zod": "^4.6.7"
+  },
+  "description": "GraphQL server for the Claude Agent SDK on Bun",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/conao3/claude-agent-api.git",
+    "directory": "typescript"
+  },
+  "exports": "./src/index.ts",
+  "files": [
+    "src",
+    "!src/**/*.test.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
   }
 }
