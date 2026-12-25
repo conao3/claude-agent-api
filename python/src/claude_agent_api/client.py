@@ -8,7 +8,6 @@ from claude_agent_sdk import AssistantMessage as SDKAssistantMessage
 from claude_agent_sdk import (
     ClaudeAgentOptions,
     ClaudeSDKClient,
-    ClaudeSDKError,
     StreamEvent,
     TextBlock,
 )
@@ -117,7 +116,8 @@ class ClaudeAgentClient:
                     yield msg
         except TimeoutError as exc:
             raise AgentOperationError("The agent request timed out.", "AGENT_TIMEOUT") from exc
-        except ClaudeSDKError as exc:
+        except Exception as exc:
+            # The SDK also raises bare exceptions, such as for control requests.
             raise AgentOperationError("The agent request failed.") from exc
 
     async def create_session(self, model: str | None = None) -> SessionResult:

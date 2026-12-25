@@ -212,3 +212,125 @@ for (const disconnect of [false, true]) {
     },
   );
 }
+
+test("WebSocket disconnect interrupts a pending mutation", async () => {
+  const started = Promise.withResolvers<void>();
+  const aborted = Promise.withResolvers<void>();
+  const agent = createAgent(async function* ({ options }) {
+    const signal = options!.abortController!.signal;
+    await new Promise<void>((resolve) => {
+      signal.addEventListener("abort", () => resolve(), { once: true });
+      started.resolve();
+    });
+    aborted.resolve();
+  });
+  const server = startServer({
+    schema: createSchema(agent),
+    hostname: "127.0.0.1",
+    port: 0,
+  });
+  const client = ws(server);
+  try {
+    const pending = client
+      .iterate({ query: 'mutation { runPrompt(prompt:"test") { result } }' })
+      .next()
+      .catch(() => undefined);
+    await started.promise;
+    client.terminate();
+    expect(
+      await Promise.race([
+        aborted.promise.then(() => true),
+        Bun.sleep(750).then(() => false),
+      ]),
+    ).toBe(true);
+    await pending;
+  } finally {
+    await client.dispose();
+    await server.stop(true);
+  }
+});
+
+test("SSE subscription outlives the default idle timeout of Bun.serve", async () => {
+  const agent = createAgent(async function* () {
+    await Bun.sleep(13_000);
+    yield result;
+  });
+  const server = startServer({
+    schema: createSchema(agent),
+    hostname: "127.0.0.1",
+    port: 0,
+  });
+  // Yoga pings every 0.3 seconds instead of every 12 when NODE_ENV is "test".
+  const environment = process.env.NODE_ENV;
+  process.env.NODE_ENV = "production";
+  try {
+    // Bun checks idle sockets every four seconds. Two phases keep one stream
+    // clear of the check that coincides with Yoga's 12-second ping.
+    const bodies = await Promise.all(
+      [0, 2_000].map(async (delay) => {
+        await Bun.sleep(delay);
+        const response = await fetch(new URL("/graphql", server.url), {
+          method: "POST",
+          headers: {
+            accept: "text/event-stream",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ query: subscription }),
+        });
+        return response.text();
+      }),
+    );
+    for (const body of bodies)
+      expect(body).toContain('"__typename":"ResultMessage"');
+  } finally {
+    process.env.NODE_ENV = environment;
+    await server.stop(true);
+  }
+}, 20_000);
+
+test("sendMessage keeps the session model and identifies user messages", async () => {
+  const models: (string | undefined)[] = [];
+  const user = { type: "user", uuid: "message", parent_tool_use_id: null };
+  const agent = createAgent(async function* ({ prompt, options }) {
+    models.push(options!.model);
+    if (prompt === "synthetic") {
+      yield user as unknown as SDKMessage;
+      yield {
+        ...user,
+        session_id: "session",
+        isReplay: true,
+      } as unknown as SDKMessage;
+    }
+    yield result;
+  });
+  const server = startServer({
+    schema: createSchema(agent),
+    hostname: "127.0.0.1",
+    port: 0,
+  });
+  const client = ws(server);
+  try {
+    await http(
+      server,
+      'mutation { createSession(model:"fake-model") { sessionId } }',
+    );
+    const messages = [];
+    for await (const { data } of client.iterate({
+      query: `subscription { sendMessage(sessionId:"session", prompt:"synthetic") {
+        __typename
+        ... on UserMessage { sessionId }
+        ... on UserMessageReplay { sessionId }
+      } }`,
+    }))
+      messages.push(data!.sendMessage);
+    expect(messages).toEqual([
+      { __typename: "UserMessage", sessionId: "session" },
+      { __typename: "UserMessageReplay", sessionId: "session" },
+      { __typename: "ResultMessage" },
+    ]);
+    expect(models).toEqual(["fake-model", "fake-model"]);
+  } finally {
+    await client.dispose();
+    await server.stop(true);
+  }
+});

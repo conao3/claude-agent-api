@@ -93,6 +93,23 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 ClaudeAgentClient(timeout=invalid)
 
+    async def test_untyped_sdk_errors_become_agent_errors(self):
+        # The SDK raises a bare Exception when a control request fails or times out.
+        failure = Exception("Control request timeout: initialize")
+        sdk = FakeSDK([failure], [result()], [failure])
+        with patch("claude_agent_api.client.ClaudeSDKClient", sdk):
+            client = ClaudeAgentClient()
+            with self.assertRaises(AgentOperationError) as caught:
+                await client.run_prompt("test")
+            self.assertEqual(caught.exception.code, "AGENT_ERROR")
+            self.assertIs(caught.exception.__cause__, failure)
+            session = await client.create_session()
+            async with aclosing(client.send_message(session.session_id, "test")) as stream:
+                with self.assertRaises(AgentOperationError) as caught:
+                    await anext(stream)
+            self.assertEqual(caught.exception.code, "AGENT_ERROR")
+        self.assertEqual(sdk.exits, 3)
+
     async def test_early_close_releases_session_and_uses_original_model(self):
         sdk = FakeSDK(
             [result()],

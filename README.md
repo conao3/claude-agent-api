@@ -103,7 +103,7 @@ query {
 
 #### createSession
 
-Create a new session.
+Create a new session. Its later turns use the same model.
 
 ```graphql
 mutation {
@@ -155,7 +155,7 @@ Send a message and receive streaming responses.
 - `PartialAssistantMessage` - Streaming partial messages
 - `CompactBoundaryMessage` - Conversation compaction boundary
 
-A streamed SDK result can report a failed turn through `ResultMessage.isError`. A transport error or a missing terminal result instead ends the operation with a GraphQL error. Agent error responses expose stable codes such as `BAD_USER_INPUT`, `AGENT_ERROR`, or `AGENT_NO_RESULT`, not raw SDK diagnostics. To stop receiving events and release the active turn, complete the subscription or close its WebSocket. Python only resumes sessions created by the current server/client instance and rejects concurrent turns on the same session.
+A streamed SDK result can report a failed turn through `ResultMessage.isError`. A transport error or a missing terminal result instead ends the operation with a GraphQL error. Agent error responses expose stable codes such as `BAD_USER_INPUT`, `AGENT_ERROR`, or `AGENT_NO_RESULT`, not raw SDK diagnostics. To stop receiving events and release the active turn, complete the subscription or close its WebSocket. Closing a WebSocket also interrupts its running mutations. Python only resumes sessions created by the current server/client instance and rejects concurrent turns on the same session.
 
 **Example:**
 

@@ -8,11 +8,23 @@ export function startServer(
   const endpoint = "/graphql";
   const activeSchema = options.schema ?? schema;
   const yoga = createYoga({ schema: activeSchema, graphqlEndpoint: endpoint });
+  const connections = new WeakMap<object, AbortController>();
   return Bun.serve({
     port: options.port ?? 4000,
     hostname: options.hostname,
     websocket: makeHandler({
       schema: activeSchema,
+      // graphql-ws only returns subscriptions when a socket closes. The signal
+      // also interrupts queries and mutations that are still running.
+      context: (connection) => {
+        let controller = connections.get(connection);
+        if (!controller) {
+          controller = new AbortController();
+          connections.set(connection, controller);
+        }
+        return { request: { signal: controller.signal } };
+      },
+      onClose: (connection) => connections.get(connection)?.abort(),
       onError: (_context, _id, _payload, errors) =>
         errors.map((error) =>
           error.extensions.code
@@ -47,6 +59,8 @@ export function startServer(
           return;
         return new Response("WebSocket upgrade failed", { status: 400 });
       }
+      // An agent turn can stay silent for longer than Bun's idle timeout.
+      if (pathname === endpoint) server.timeout(request, 0);
       return yoga.fetch(request);
     },
   });

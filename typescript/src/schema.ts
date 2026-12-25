@@ -10,7 +10,9 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 
 export function createSchema(agent = createAgent()) {
-  const builder = new SchemaBuilder<{ Context: { request?: Request } }>({});
+  const builder = new SchemaBuilder<{
+    Context: { request?: { signal: AbortSignal } };
+  }>({});
 
   const SessionResultType = builder.objectRef<{
     sessionId: string;
@@ -178,7 +180,7 @@ export function createSchema(agent = createAgent()) {
     resolveType: (msg) => {
       if (msg.type === "assistant") return "AssistantMessage";
       if (msg.type === "user") {
-        if (msg.uuid) return "UserMessageReplay";
+        if ("isReplay" in msg && msg.isReplay) return "UserMessageReplay";
         return "UserMessage";
       }
       if (msg.type === "result") return "ResultMessage";

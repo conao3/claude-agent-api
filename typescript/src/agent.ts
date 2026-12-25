@@ -46,7 +46,10 @@ function successful(result: SDKResultMessage | undefined) {
   return result;
 }
 
-function toStreamMessage(msg: SDKMessage): StreamMessage | undefined {
+function toStreamMessage(
+  msg: SDKMessage,
+  sessionId: string,
+): StreamMessage | undefined {
   switch (msg.type) {
     case "assistant":
       return {
@@ -57,6 +60,7 @@ function toStreamMessage(msg: SDKMessage): StreamMessage | undefined {
           .join(""),
       };
     case "user":
+      return { ...msg, session_id: msg.session_id ?? sessionId };
     case "result":
     case "stream_event":
     case "system":
@@ -65,6 +69,8 @@ function toStreamMessage(msg: SDKMessage): StreamMessage | undefined {
 }
 
 export function createAgent(openQuery: OpenQuery = query) {
+  const sessionModels = new Map<string, string>();
+
   async function* messages(
     prompt: string,
     options: NonNullable<Parameters<typeof query>[0]["options"]>,
@@ -95,16 +101,19 @@ export function createAgent(openQuery: OpenQuery = query) {
   }
 
   async function createSession(args: ModelArgs, signal?: AbortSignal) {
+    const model = args.model || DEFAULT_MODEL;
     let result: SDKResultMessage | undefined;
     for await (const msg of messages(
       "hi",
-      { model: args.model || DEFAULT_MODEL },
+      { model },
       new AbortController(),
       signal,
     )) {
       if (msg.type === "result") result = msg;
     }
-    return { sessionId: successful(result).session_id };
+    const sessionId = successful(result).session_id;
+    sessionModels.set(sessionId, model);
+    return { sessionId };
   }
 
   async function runPrompt(
@@ -142,14 +151,14 @@ export function createAgent(openQuery: OpenQuery = query) {
       for await (const msg of messages(
         args.prompt,
         {
-          model: DEFAULT_MODEL,
+          model: sessionModels.get(args.sessionId) ?? DEFAULT_MODEL,
           resume: args.sessionId,
           includePartialMessages: true,
         },
         controller,
         signal,
       )) {
-        const event = toStreamMessage(msg);
+        const event = toStreamMessage(msg, args.sessionId);
         if (!event) continue;
         if (event.type === "result") complete = true;
         yield event;
