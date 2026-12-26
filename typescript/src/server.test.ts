@@ -108,6 +108,25 @@ test("real HTTP server answers health without invoking the SDK and masks failure
   }
 });
 
+test("one-shot mutations close the iterator at the first result", async () => {
+  let closed = 0;
+  const agent = createAgent(async function* () {
+    try {
+      yield result;
+      throw new Error("read past the terminal result");
+    } finally {
+      closed++;
+    }
+  });
+  expect(await agent.createSession({})).toEqual({ sessionId: "session" });
+  expect(closed).toBe(1);
+  expect(await agent.runPrompt({ prompt: "test" })).toMatchObject({
+    sessionId: "session",
+    result: "synthetic",
+  });
+  expect(closed).toBe(2);
+});
+
 test("WebSocket delivers messages, skips unsupported events, and reports a stream error", async () => {
   let calls = 0;
   const agent = createAgent(
@@ -132,16 +151,26 @@ test("WebSocket delivers messages, skips unsupported events, and reports a strea
   socket.addEventListener("open", () =>
     socket.send(JSON.stringify({ type: "connection_init" })),
   );
-  socket.addEventListener("message", ({ data }) =>
-    incoming.push(JSON.parse(data)),
-  );
+  let wake: ((frame: Message) => void) | undefined;
+  socket.addEventListener("message", ({ data }) => {
+    const frame = JSON.parse(data);
+    if (wake) wake(frame);
+    else incoming.push(frame);
+  });
   async function nextFrame() {
-    for (let i = 0; i < 100; i++) {
-      const frame = incoming.shift();
-      if (frame) return frame;
-      await Bun.sleep(10);
-    }
-    throw new Error("Timed out waiting for WebSocket frame");
+    const frame = incoming.shift();
+    if (frame) return frame;
+    return new Promise<Message>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        wake = undefined;
+        reject(new Error("Timed out waiting for WebSocket frame"));
+      }, 1000);
+      wake = (message) => {
+        clearTimeout(timer);
+        wake = undefined;
+        resolve(message);
+      };
+    });
   }
   try {
     expect(await nextFrame()).toEqual({ type: MessageType.ConnectionAck });

@@ -1,4 +1,5 @@
 import asyncio
+import io
 import threading
 import unittest
 from collections import deque
@@ -6,6 +7,10 @@ from contextlib import aclosing
 from unittest.mock import patch
 
 from claude_agent_api import AgentOperationError, ClaudeAgentClient
+from claude_agent_api.cli import interactive_mode
+from claude_agent_api.models import PartialAssistantMessage
+from claude_agent_api.schema import PartialAssistantMessage as PartialEvent
+from claude_agent_api.schema import _partial_event
 from claude_agent_api.server import create_app
 from claude_agent_sdk import AssistantMessage as SDKAssistant
 from claude_agent_sdk import ResultMessage as SDKResult
@@ -65,6 +70,39 @@ class FakeSDK:
 
 
 class ClientTests(unittest.IsolatedAsyncioTestCase):
+    def test_partial_event_matches_strawberry_conversion(self):
+        for parent in (None, "tool"):
+            message = PartialAssistantMessage(
+                type="stream_event",
+                uuid="event",
+                session_id="saved",
+                parent_tool_use_id=parent,
+            )
+            event = _partial_event(message)
+            self.assertEqual(vars(event), vars(PartialEvent.from_pydantic(message)))
+            self.assertIs(event._original_model, message)
+
+    async def test_interactive_failures_continue_to_empty_success(self):
+        limited = result(text="private")
+        limited.subtype = "error_max_turns"
+        sdk = FakeSDK(
+            [result()],
+            [result(failed=True, text="private")],
+            [limited],
+            [result(text="")],
+        )
+        with (
+            patch("claude_agent_api.client.ClaudeSDKClient", sdk),
+            patch("builtins.input", side_effect=["a", "b", "c", "exit"]),
+            patch("sys.stdout", new_callable=io.StringIO) as output,
+        ):
+            await interactive_mode(ClaudeAgentClient())
+        text = output.getvalue()
+        self.assertEqual(text.count("Error: The agent request failed."), 2)
+        self.assertEqual(text.count("Cost: $0.000000, Duration: 1ms"), 3)
+        self.assertNotIn("private", text)
+        self.assertNotIn("Result:", text)
+
     async def test_result_fallback_and_missing_or_failed_terminal_events(self):
         sdk = FakeSDK(
             [

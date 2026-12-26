@@ -224,6 +224,18 @@ class Mutation:
             raise _graphql_error(exc) from None
 
 
+def _partial_event(message: PartialAssistantMessageModel) -> PartialAssistantMessage:
+    # Stream events are already validated and contain only scalar fields.
+    event = PartialAssistantMessage(
+        type=message.type,
+        uuid=message.uuid,
+        session_id=message.session_id,
+        parent_tool_use_id=message.parent_tool_use_id,
+    )
+    event._original_model = message
+    return event
+
+
 class StreamError(GraphQLError):
     """A terminal error raised by a subscription source."""
 
@@ -252,7 +264,7 @@ class Subscription:
                     elif isinstance(message, SystemMessageModel):
                         yield SystemMessage.from_pydantic(message)
                     elif isinstance(message, PartialAssistantMessageModel):
-                        yield PartialAssistantMessage.from_pydantic(message)
+                        yield _partial_event(message)
                     elif isinstance(message, CompactBoundaryMessageModel):
                         yield CompactBoundaryMessage.from_pydantic(message)
         except Exception as exc:  # noqa: BLE001 - Do not expose raw SDK errors over GraphQL.

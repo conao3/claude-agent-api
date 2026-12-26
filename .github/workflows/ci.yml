@@ -17,7 +17,19 @@ jobs:
       - uses: cachix/install-nix-action@v32.1.1
       - name: Format and lint (treefmt)
         run: nix flake check
-      - name: TypeScript type-check and tests
-        run: nix develop --command bash -c 'cd typescript && bun install --frozen-lockfile && bun run type-check && bun run test'
-      - name: Python sync, import and tests
-        run: nix develop --command bash -c 'cd python && uv sync --locked && uv run python -c "import claude_agent_api.server, claude_agent_api.cli" && uv run python -m unittest discover -s tests'
+      - name: Type-check TypeScript and run both test suites
+        run: |
+          nix develop --command bash -e -c '
+            (cd typescript && bun install --frozen-lockfile && bun run type-check)
+            (cd typescript && bun run test) &
+            bun_pid=$!
+            (cd python && uv sync --locked &&
+              uv run --locked python -c "import claude_agent_api.server, claude_agent_api.cli" &&
+              uv run --locked python -m unittest discover -s tests) &
+            python_pid=$!
+            bun_status=0
+            python_status=0
+            wait "$bun_pid" || bun_status=$?
+            wait "$python_pid" || python_status=$?
+            (( bun_status == 0 && python_status == 0 ))
+          '

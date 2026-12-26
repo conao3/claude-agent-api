@@ -123,7 +123,10 @@ export function createAgent(
       new AbortController(),
       signal,
     )) {
-      if (msg.type === "result") result = msg;
+      if (msg.type === "result") {
+        result = msg;
+        break;
+      }
     }
     const sessionId = successful(result).session_id;
     sessionModels.set(sessionId, model);
@@ -142,7 +145,10 @@ export function createAgent(
       new AbortController(),
       signal,
     )) {
-      if (msg.type === "result") result = msg;
+      if (msg.type === "result") {
+        result = msg;
+        break;
+      }
     }
     const complete = successful(result);
     return {
