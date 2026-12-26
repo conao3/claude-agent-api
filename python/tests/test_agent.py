@@ -5,14 +5,13 @@ from collections import deque
 from contextlib import aclosing
 from unittest.mock import patch
 
+from claude_agent_api import AgentOperationError, ClaudeAgentClient
+from claude_agent_api.server import create_app
 from claude_agent_sdk import AssistantMessage as SDKAssistant
 from claude_agent_sdk import ResultMessage as SDKResult
 from claude_agent_sdk import StreamEvent, TextBlock
 from claude_agent_sdk import SystemMessage as SDKSystem
 from fastapi.testclient import TestClient
-
-from claude_agent_api import AgentOperationError, ClaudeAgentClient
-from claude_agent_api.server import create_app
 
 
 def result(*, failed=False, text="synthetic"):

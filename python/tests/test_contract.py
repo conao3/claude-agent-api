@@ -2,6 +2,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from claude_agent_api.schema import schema
+from claude_agent_api.server import create_app
 from claude_agent_sdk import (
     AssistantMessage,
     ResultMessage,
@@ -10,9 +12,6 @@ from claude_agent_sdk import (
 )
 from fastapi.testclient import TestClient
 from graphql import build_schema, lexicographic_sort_schema, print_schema
-
-from claude_agent_api.schema import schema
-from claude_agent_api.server import create_app
 
 SUBSCRIPTION = """
 subscription {
