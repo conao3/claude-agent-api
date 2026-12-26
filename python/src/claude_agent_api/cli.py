@@ -45,7 +45,9 @@ async def interactive_mode(client: ClaudeAgentClient, model: str | None = None):
                             message.request_id, answer.lower() == "y"
                         )
                     elif isinstance(message, ResultMessage):
-                        if message.result:
+                        if message.is_error or message.subtype != "success":
+                            print("\nError: The agent request failed.")
+                        elif message.result:
                             print(f"\nResult: {message.result}")
                         print(
                             f"Cost: ${message.total_cost_usd:.6f}, Duration: {message.duration_ms:.0f}ms\n"

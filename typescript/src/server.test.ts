@@ -62,6 +62,25 @@ function ws(server: ReturnType<typeof startServer>) {
   });
 }
 
+test("one-shot mutations close the iterator at the first result", async () => {
+  let closed = 0;
+  const agent = createAgent(async function* () {
+    try {
+      yield result;
+      throw new Error("read past the result");
+    } finally {
+      closed++;
+    }
+  });
+  expect(await agent.createSession({})).toEqual({ sessionId: "session" });
+  expect(closed).toBe(1);
+  expect(await agent.runPrompt({ prompt: "test" })).toMatchObject({
+    sessionId: "session",
+    result: "synthetic",
+  });
+  expect(closed).toBe(2);
+});
+
 test("real HTTP server answers health without invoking the SDK and masks failures", async () => {
   let calls = 0;
   const agent = createAgent(async function* ({ prompt }) {
@@ -132,16 +151,26 @@ test("WebSocket delivers messages, skips unsupported events, and reports a strea
   socket.addEventListener("open", () =>
     socket.send(JSON.stringify({ type: "connection_init" })),
   );
-  socket.addEventListener("message", ({ data }) =>
-    incoming.push(JSON.parse(data)),
-  );
-  async function nextFrame() {
-    for (let i = 0; i < 100; i++) {
-      const frame = incoming.shift();
-      if (frame) return frame;
-      await Bun.sleep(10);
-    }
-    throw new Error("Timed out waiting for WebSocket frame");
+  let waiting: ((frame: Message) => void) | undefined;
+  socket.addEventListener("message", ({ data }) => {
+    const frame = JSON.parse(data);
+    if (waiting) waiting(frame);
+    else incoming.push(frame);
+  });
+  async function nextFrame(): Promise<Message> {
+    const frame = incoming.shift();
+    if (frame) return frame;
+    return new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        waiting = undefined;
+        reject(new Error("Timed out waiting for WebSocket frame"));
+      }, 1000);
+      waiting = (message) => {
+        clearTimeout(timeout);
+        waiting = undefined;
+        resolve(message);
+      };
+    });
   }
   try {
     expect(await nextFrame()).toEqual({ type: MessageType.ConnectionAck });

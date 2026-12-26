@@ -3,9 +3,13 @@ import threading
 import unittest
 from collections import deque
 from contextlib import aclosing
+from io import StringIO
 from unittest.mock import patch
 
 from claude_agent_api import AgentOperationError, ClaudeAgentClient
+from claude_agent_api.cli import interactive_mode
+from claude_agent_api.models import PartialAssistantMessage as PartialModel
+from claude_agent_api.schema import PartialAssistantMessage, _partial_message
 from claude_agent_api.server import create_app
 from claude_agent_sdk import AssistantMessage as SDKAssistant
 from claude_agent_sdk import ResultMessage as SDKResult
@@ -14,9 +18,9 @@ from claude_agent_sdk import SystemMessage as SDKSystem
 from fastapi.testclient import TestClient
 
 
-def result(*, failed=False, text="synthetic"):
+def result(*, failed=False, text="synthetic", subtype="success"):
     return SDKResult(
-        subtype="success",
+        subtype=subtype,
         duration_ms=1,
         duration_api_ms=1,
         is_error=failed,
@@ -65,6 +69,43 @@ class FakeSDK:
 
 
 class ClientTests(unittest.IsolatedAsyncioTestCase):
+    def test_partial_message_matches_strawberry_conversion(self):
+        for parent in (None, "tool"):
+            model = PartialModel(
+                type="stream_event",
+                uuid="event",
+                session_id="session",
+                parent_tool_use_id=parent,
+            )
+            event = _partial_message(model)
+            self.assertEqual(
+                vars(event), vars(PartialAssistantMessage.from_pydantic(model))
+            )
+            self.assertIs(event._original_model, model)
+
+    async def test_interactive_failures_are_visible_and_session_continues(self):
+        sdk = FakeSDK(
+            [result()],
+            [result(failed=True, text="private")],
+            [result(subtype="error_max_turns", text="private")],
+            [result(text="")],
+            [result(text="done")],
+        )
+        with (
+            patch("claude_agent_api.client.ClaudeSDKClient", sdk),
+            patch(
+                "builtins.input", side_effect=["one", "two", "three", "four", "exit"]
+            ),
+            patch("sys.stdout", new_callable=StringIO) as output,
+        ):
+            await interactive_mode(ClaudeAgentClient())
+        text = output.getvalue()
+        self.assertEqual(text.count("Error: The agent request failed."), 2)
+        self.assertNotIn("private", text)
+        self.assertEqual(text.count("Cost: $0.000000, Duration: 1ms"), 4)
+        self.assertEqual(text.count("Result:"), 1)
+        self.assertIn("Result: done", text)
+
     async def test_result_fallback_and_missing_or_failed_terminal_events(self):
         sdk = FakeSDK(
             [
