@@ -2,16 +2,48 @@ import { createYoga } from "graphql-yoga";
 import { makeHandler, handleProtocols } from "graphql-ws/use/bun";
 import { schema } from "./schema";
 
+function isAllowedOrigin(headers: Headers, allowed: Set<string>) {
+  const origin = headers.get("origin");
+  if (origin === null) return true;
+  const match = /^https?:\/\/([^/?#@,\\\s]+)$/i.exec(origin);
+  if (!match || !URL.canParse(origin)) return false;
+  const host = match[1].toLowerCase();
+  return (
+    allowed.has(origin) ||
+    host === headers.get("host")?.toLowerCase() ||
+    host === headers.get("x-forwarded-host")?.split(",")[0].trim().toLowerCase()
+  );
+}
+
 export function startServer(
-  options: { schema?: typeof schema; port?: number; hostname?: string } = {},
+  options: {
+    schema?: typeof schema;
+    port?: number;
+    hostname?: string;
+    allowedOrigins?: readonly string[];
+  } = {},
 ) {
   const endpoint = "/graphql";
   const activeSchema = options.schema ?? schema;
-  const yoga = createYoga({ schema: activeSchema, graphqlEndpoint: endpoint });
+  const allowed = new Set(
+    (
+      options.allowedOrigins ??
+      process.env.CLAUDE_AGENT_API_ALLOWED_ORIGINS?.split(",") ??
+      []
+    )
+      .map((origin) => origin.trim())
+      .filter((origin) => origin && origin !== "*"),
+  );
+  const yoga = createYoga({
+    schema: activeSchema,
+    graphqlEndpoint: endpoint,
+    cors: allowed.size ? { origin: [...allowed] } : false,
+  });
   const connections = new WeakMap<object, AbortController>();
   return Bun.serve({
     port: options.port ?? 4000,
-    hostname: options.hostname,
+    hostname:
+      options.hostname ?? (process.env.CLAUDE_AGENT_API_HOST || undefined),
     websocket: makeHandler({
       schema: activeSchema,
       // graphql-ws only returns subscriptions when a socket closes. The signal
@@ -40,6 +72,8 @@ export function startServer(
       if (request.method === "GET" && pathname === "/health") {
         return Response.json({ status: "ok" });
       }
+      if (!isAllowedOrigin(request.headers, allowed))
+        return new Response("Forbidden", { status: 403 });
       if (
         pathname === endpoint &&
         request.headers.get("upgrade")?.toLowerCase() === "websocket"

@@ -283,7 +283,8 @@ test("SSE subscription outlives the default idle timeout of Bun.serve", async ()
     for (const body of bodies)
       expect(body).toContain('"__typename":"ResultMessage"');
   } finally {
-    process.env.NODE_ENV = environment;
+    if (environment === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = environment;
     await server.stop(true);
   }
 }, 20_000);
@@ -331,6 +332,41 @@ test("sendMessage keeps the session model and identifies user messages", async (
     expect(models).toEqual(["fake-model", "fake-model"]);
   } finally {
     await client.dispose();
+    await server.stop(true);
+  }
+});
+
+test("GraphQL checks origins before HTTP handling and WebSocket negotiation", async () => {
+  const trusted = "https://ui.example";
+  const server = startServer({
+    hostname: "127.0.0.1",
+    port: 0,
+    allowedOrigins: [trusted],
+  });
+  try {
+    const url = new URL("/graphql?query=%7B__typename%7D", server.url);
+    for (const origin of [
+      undefined,
+      url.origin,
+      trusted,
+      "https://foreign.example",
+      "null",
+    ]) {
+      const headers = new Headers();
+      if (origin !== undefined) headers.set("Origin", origin);
+      const denied = origin === "https://foreign.example" || origin === "null";
+      const response = await fetch(url, { headers });
+      expect(response.status).toBe(denied ? 403 : 200);
+      if (denied || origin === trusted)
+        expect(response.headers.get("access-control-allow-origin")).toBe(
+          denied ? null : trusted,
+        );
+      // Accepted origins reach the unsupported subprotocol check.
+      headers.set("Upgrade", "websocket");
+      headers.set("Connection", "Upgrade");
+      expect((await fetch(url, { headers })).status).toBe(denied ? 403 : 400);
+    }
+  } finally {
     await server.stop(true);
   }
 });

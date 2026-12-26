@@ -16,19 +16,6 @@ async def run_prompt_command(
     print(f"Duration: {result.duration_ms:.0f}ms")
 
 
-async def send_message_command(client: ClaudeAgentClient, session_id: str, prompt: str):
-    print(f"Sending message to session {session_id}...")
-    async with aclosing(client.send_message(session_id, prompt)) as messages:
-        async for message in messages:
-            if isinstance(message, AssistantMessage):
-                print(f"Assistant: {message.message}")
-            elif isinstance(message, ResultMessage):
-                if message.result:
-                    print(f"\nResult: {message.result}")
-                print(f"Cost: ${message.total_cost_usd:.6f}")
-                print(f"Duration: {message.duration_ms:.0f}ms")
-
-
 async def interactive_mode(client: ClaudeAgentClient, model: str | None = None):
     print("Creating new session...")
     session = await client.create_session(model)
@@ -43,7 +30,9 @@ async def interactive_mode(client: ClaudeAgentClient, model: str | None = None):
             if not prompt.strip():
                 continue
 
-            async with aclosing(client.send_message(session.session_id, prompt)) as messages:
+            async with aclosing(
+                client.send_message(session.session_id, prompt)
+            ) as messages:
                 async for message in messages:
                     if isinstance(message, AssistantMessage):
                         if message.message:
@@ -67,7 +56,9 @@ async def main_async():
     parser = argparse.ArgumentParser(description="Claude Agent API Client")
     parser.add_argument("--model", help="Claude model to use")
     parser.add_argument("--cli-path", help="Path to Claude Code CLI")
-    parser.add_argument("--timeout", type=float, help="Per-turn agent timeout in seconds")
+    parser.add_argument(
+        "--timeout", type=float, help="Per-turn agent timeout in seconds"
+    )
 
     subparsers = parser.add_subparsers(dest="command", help="Commands")
 
@@ -75,7 +66,7 @@ async def main_async():
     prompt_parser.add_argument("prompt", help="Prompt to send")
 
     message_parser = subparsers.add_parser(
-        "message", help="Send a message to existing session"
+        "message", help="Session scope and interactive messaging"
     )
     message_parser.add_argument("session_id", help="Session ID")
     message_parser.add_argument("prompt", help="Prompt to send")
@@ -83,6 +74,12 @@ async def main_async():
     subparsers.add_parser("interactive", help="Start interactive mode")
 
     args = parser.parse_args()
+
+    if args.command == "message":
+        parser.error(
+            "Sessions belong to the client that created them and cannot be resumed "
+            "across CLI invocations. Use 'claude-agent-api interactive' for multiple turns."
+        )
 
     cli_path = args.cli_path or get_claude_cli_path()
     try:
@@ -95,8 +92,6 @@ async def main_async():
     try:
         if args.command == "prompt":
             await run_prompt_command(client, args.prompt, args.model)
-        elif args.command == "message":
-            await send_message_command(client, args.session_id, args.prompt)
         elif args.command == "interactive":
             await interactive_mode(client, args.model)
         else:
