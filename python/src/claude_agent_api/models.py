@@ -94,8 +94,19 @@ class CompactBoundaryMessage(BaseModel):
     session_id: str = Field(alias="sessionId")
 
 
+class PermissionRequest(BaseModel):
+    model_config = {"populate_by_name": True}
+
+    type: Literal["permission_request"] = "permission_request"
+    request_id: str = Field(alias="requestId")
+    session_id: str = Field(alias="sessionId")
+    tool_name: str = Field(alias="toolName")
+    input: str
+
+
 Message = (
-    AssistantMessage
+    PermissionRequest
+    | AssistantMessage
     | UserMessage
     | UserMessageReplay
     | ResultMessage

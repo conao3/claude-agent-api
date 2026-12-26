@@ -3,9 +3,10 @@ import os
 import unittest
 from unittest.mock import patch
 
-from claude_agent_api import cli, server
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketDenialResponse
+
+from claude_agent_api import cli, server
 
 
 class BindTests(unittest.TestCase):

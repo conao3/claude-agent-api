@@ -1,3 +1,4 @@
+import { buildSchema, printSchema, lexicographicSortSchema } from "graphql";
 import { expect, test } from "bun:test";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { createClient, MessageType, type Message } from "graphql-ws";
@@ -109,12 +110,16 @@ test("real HTTP server answers health without invoking the SDK and masks failure
 
 test("WebSocket delivers messages, skips unsupported events, and reports a stream error", async () => {
   let calls = 0;
-  const agent = createAgent(async function* () {
-    yield { type: "synthetic-unsupported" } as unknown as SDKMessage;
-    yield assistant;
-    if (calls++ === 0) yield result;
-    else throw new Error("synthetic private SDK detail");
-  });
+  const agent = createAgent(
+    async function* () {
+      yield { type: "synthetic-unsupported" } as unknown as SDKMessage;
+      yield assistant;
+      if (calls++ === 0) yield result;
+      else throw new Error("synthetic private SDK detail");
+    },
+    async () => true,
+  );
+  await agent.resumeSession("session");
   const server = startServer({
     schema: createSchema(agent),
     hostname: "127.0.0.1",
@@ -191,18 +196,22 @@ for (const disconnect of [false, true]) {
     async () => {
       const closed = Promise.withResolvers<void>();
       const waiting = Promise.withResolvers<void>();
-      const agent = createAgent(async function* ({ options }) {
-        try {
-          yield assistant;
-          const signal = options!.abortController!.signal;
-          await new Promise<void>((resolve) => {
-            signal.addEventListener("abort", () => resolve(), { once: true });
-            waiting.resolve();
-          });
-        } finally {
-          closed.resolve();
-        }
-      });
+      const agent = createAgent(
+        async function* ({ options }) {
+          try {
+            yield assistant;
+            const signal = options!.abortController!.signal;
+            await new Promise<void>((resolve) => {
+              signal.addEventListener("abort", () => resolve(), { once: true });
+              waiting.resolve();
+            });
+          } finally {
+            closed.resolve();
+          }
+        },
+        async () => true,
+      );
+      await agent.resumeSession("session");
       const server = startServer({
         schema: createSchema(agent),
         hostname: "127.0.0.1",
@@ -267,10 +276,15 @@ test("WebSocket disconnect interrupts a pending mutation", async () => {
 });
 
 test("SSE subscription outlives the default idle timeout of Bun.serve", async () => {
-  const agent = createAgent(async function* () {
-    await Bun.sleep(13_000);
-    yield result;
-  });
+  const agent = createAgent(
+    async function* () {
+      await Bun.sleep(13_000);
+      yield result;
+    },
+    async () => true,
+  );
+  await agent.resumeSession("session");
+  await agent.resumeSession("second");
   const server = startServer({
     schema: createSchema(agent),
     hostname: "127.0.0.1",
@@ -291,7 +305,11 @@ test("SSE subscription outlives the default idle timeout of Bun.serve", async ()
             accept: "text/event-stream",
             "content-type": "application/json",
           },
-          body: JSON.stringify({ query: subscription }),
+          body: JSON.stringify({
+            query: delay
+              ? subscription.replace('session"', 'second"')
+              : subscription,
+          }),
         });
         return response.text();
       }),
@@ -384,5 +402,135 @@ test("GraphQL checks origins before HTTP handling and WebSocket negotiation", as
     }
   } finally {
     await server.stop(true);
+  }
+});
+
+test("the GraphQL schema matches the shared contract", async () => {
+  const expected = buildSchema(
+    await Bun.file(new URL("../../schema.graphql", import.meta.url)).text(),
+  );
+  expect(printSchema(lexicographicSortSchema(createSchema()))).toBe(
+    printSchema(lexicographicSortSchema(expected)),
+  );
+});
+
+test("saved session streams permission requests, decisions and a single terminal event", async () => {
+  const decisions: unknown[] = [];
+  const agent = createAgent(
+    async function* ({ options }) {
+      expect(options!.resume).toBe("saved");
+      expect(options!.includePartialMessages).toBe(true);
+      const decision = await options!.canUseTool!(
+        "Read",
+        { path: "a" },
+        {
+          signal: options!.abortController!.signal,
+          toolUseID: "tool",
+          requestId: "sdk",
+        },
+      );
+      decisions.push(decision);
+      yield { ...assistant, session_id: "saved" } as SDKMessage;
+      yield { ...result, session_id: "saved" } as SDKMessage;
+      throw new Error("read after terminal event");
+    },
+    async (id) => id === "saved",
+  );
+  await using server = startServer({ schema: createSchema(agent), port: 0 });
+  const client = ws(server);
+  const query = `subscription {
+    sendMessage(sessionId:"saved", prompt:"test") {
+      __typename
+      ... on PermissionRequest { requestId type sessionId toolName input }
+      ... on AssistantMessage { message }
+      ... on ResultMessage { result }
+    }
+  }`;
+  const resume = 'mutation { resumeSession(sessionId:"saved"){sessionId} }';
+  try {
+    await expect(client.iterate({ query }).next()).rejects.toMatchObject([
+      { extensions: { code: "SESSION_NOT_FOUND" } },
+    ]);
+    expect(
+      (await http(server, resume.replace("saved", "missing"))).errors[0]
+        .extensions.code,
+    ).toBe("SESSION_NOT_FOUND");
+    expect((await http(server, resume)).data).toEqual({
+      resumeSession: { sessionId: "saved" },
+    });
+    for (const allow of [true, false, null]) {
+      const stream = client.iterate({ query });
+      const next = async () => (await stream.next()).value.data.sendMessage;
+      const { requestId, ...request } = await next();
+      expect(request).toEqual({
+        __typename: "PermissionRequest",
+        type: "permission_request",
+        sessionId: "saved",
+        toolName: "Read",
+        input: '{"path":"a"}',
+      });
+      expect((await http(server, resume)).errors[0].extensions.code).toBe(
+        "SESSION_BUSY",
+      );
+      const respond = `mutation { respondPermission(requestId:"${requestId}",allow:${allow ?? true},reason:"private") }`;
+      if (allow === null) {
+        await stream.return!();
+        // A subsequent operation on the same socket follows the complete frame.
+        await client.iterate({ query: "{hello}" }).next();
+      } else {
+        expect((await http(server, respond)).data).toEqual({
+          respondPermission: true,
+        });
+        expect(await next()).toEqual({
+          __typename: "AssistantMessage",
+          message: "synthetic",
+        });
+        expect(await next()).toEqual({
+          __typename: "ResultMessage",
+          result: "synthetic",
+        });
+        expect((await stream.next()).done).toBe(true);
+      }
+      expect((await http(server, respond)).errors[0].extensions.code).toBe(
+        "PERMISSION_NOT_FOUND",
+      );
+    }
+    expect(decisions).toEqual([
+      { behavior: "allow", updatedInput: { path: "a" } },
+      { behavior: "deny", message: "private" },
+      { behavior: "deny", message: "Permission denied." },
+    ]);
+  } finally {
+    await client.dispose();
+  }
+});
+
+test("missing results release the session and failed results are terminal", async () => {
+  const agent = createAgent(
+    async function* ({ prompt }) {
+      if (prompt === "missing") return;
+      yield { ...result, is_error: true } as SDKMessage;
+      yield result;
+    },
+    async () => true,
+  );
+  await agent.resumeSession("session");
+  await expect(
+    agent.sendMessage({ sessionId: "session", prompt: "missing" }).next(),
+  ).rejects.toMatchObject({ extensions: { code: "AGENT_NO_RESULT" } });
+  await using server = startServer({ schema: createSchema(agent), port: 0 });
+  const client = ws(server);
+  try {
+    const stream = client.iterate({
+      query:
+        'subscription {sendMessage(sessionId:"session",prompt:"failed"){... on ResultMessage {isError result}}}',
+    });
+    expect((await stream.next()).value.data.sendMessage).toEqual({
+      isError: true,
+      result: null,
+    });
+    expect((await stream.next()).done).toBe(true);
+  } finally {
+    await client.dispose();
   }
 });

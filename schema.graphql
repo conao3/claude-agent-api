@@ -1,0 +1,110 @@
+type AssistantMessage {
+  message: String!
+  parentToolUseId: String
+  sessionId: String!
+  type: String!
+  uuid: String!
+}
+
+type CompactBoundaryMessage {
+  sessionId: String!
+  subtype: String!
+  type: String!
+  uuid: String!
+}
+
+union Message =
+  | AssistantMessage
+  | CompactBoundaryMessage
+  | PartialAssistantMessage
+  | PermissionRequest
+  | ResultMessage
+  | SystemMessage
+  | UserMessage
+  | UserMessageReplay
+
+type ModelInfo {
+  description: String!
+  displayName: String!
+  value: String!
+}
+
+type Mutation {
+  createSession(model: String): SessionResult!
+  respondPermission(
+    allow: Boolean!
+    reason: String
+    requestId: String!
+  ): Boolean!
+  resumeSession(sessionId: String!): SessionResult!
+  runPrompt(model: String, prompt: String!): PromptResult!
+}
+
+type PartialAssistantMessage {
+  parentToolUseId: String
+  sessionId: String!
+  type: String!
+  uuid: String!
+}
+
+type PermissionRequest {
+  input: String!
+  requestId: String!
+  sessionId: String!
+  toolName: String!
+  type: String!
+}
+
+type PromptResult {
+  durationMs: Float!
+  result: String!
+  sessionId: String!
+  totalCostUsd: Float!
+}
+
+type Query {
+  hello(name: String): String!
+  supportedModels: [ModelInfo!]!
+}
+
+type ResultMessage {
+  durationApiMs: Float!
+  durationMs: Float!
+  isError: Boolean!
+  numTurns: Int!
+  result: String
+  sessionId: String!
+  subtype: String!
+  totalCostUsd: Float!
+  type: String!
+  uuid: String!
+}
+
+type SessionResult {
+  sessionId: String!
+}
+
+type Subscription {
+  sendMessage(prompt: String!, sessionId: String!): Message!
+}
+
+type SystemMessage {
+  sessionId: String!
+  subtype: String!
+  type: String!
+  uuid: String!
+}
+
+type UserMessage {
+  parentToolUseId: String
+  sessionId: String!
+  type: String!
+  uuid: String
+}
+
+type UserMessageReplay {
+  parentToolUseId: String
+  sessionId: String!
+  type: String!
+  uuid: String!
+}

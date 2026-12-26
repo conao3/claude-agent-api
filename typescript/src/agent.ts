@@ -1,5 +1,7 @@
 import {
   query,
+  getSessionInfo,
+  type CanUseTool,
   type SDKMessage,
   type SDKAssistantMessage,
   type SDKUserMessage,
@@ -20,9 +22,17 @@ export type SystemEvent = Exclude<
   Extract<SDKMessage, { type: "system" }>,
   SDKCompactBoundaryMessage
 >;
+export type PermissionRequest = {
+  type: "permission_request";
+  requestId: string;
+  sessionId: string;
+  toolName: string;
+  input: string;
+};
 export type StreamMessage =
+  | PermissionRequest
   | (Omit<SDKAssistantMessage, "message"> & { message: string })
-  | SDKUserMessage
+  | (SDKUserMessage & { session_id: string })
   | SDKUserMessageReplay
   | SDKResultMessage
   | SystemEvent
@@ -68,7 +78,11 @@ function toStreamMessage(
   }
 }
 
-export function createAgent(openQuery: OpenQuery = query) {
+export function createAgent(
+  openQuery: OpenQuery = query,
+  lookup: (id: string) => Promise<unknown> = (id) =>
+    getSessionInfo(id, { dir: process.cwd() }),
+) {
   const sessionModels = new Map<string, string>();
 
   async function* messages(
@@ -139,33 +153,140 @@ export function createAgent(openQuery: OpenQuery = query) {
     };
   }
 
+  const busy = new Set<string>();
+  const pending = new Map<
+    string,
+    (allow: boolean, reason?: string | null) => void
+  >();
+
+  function checkSession(sessionId: string) {
+    required(sessionId, "sessionId");
+    if (busy.has(sessionId))
+      throw error("This session already has an active turn.", "SESSION_BUSY");
+  }
+
+  async function resumeSession(sessionId: string) {
+    checkSession(sessionId);
+    if (!sessionModels.has(sessionId)) {
+      let info;
+      try {
+        info = await lookup(sessionId);
+      } catch {
+        throw error("The agent request failed.", "AGENT_ERROR");
+      }
+      if (!info) throw error("Session not found.", "SESSION_NOT_FOUND");
+      checkSession(sessionId);
+      if (!sessionModels.has(sessionId))
+        sessionModels.set(sessionId, DEFAULT_MODEL);
+    }
+    return { sessionId };
+  }
+
+  function respondPermission({
+    requestId,
+    allow,
+    reason,
+  }: {
+    requestId: string;
+    allow: boolean;
+    reason?: string | null;
+  }) {
+    required(requestId, "requestId");
+    const decide = pending.get(requestId);
+    if (!decide)
+      throw error("Permission request not found.", "PERMISSION_NOT_FOUND");
+    decide(allow, reason);
+    return true;
+  }
+
   function sendMessage(
     args: SendMessageArgs,
     signal?: AbortSignal,
   ): AsyncIterableIterator<StreamMessage> {
-    required(args.prompt, "prompt");
-    required(args.sessionId, "sessionId");
     const controller = new AbortController();
     const stream = (async function* () {
-      let complete = false;
-      for await (const msg of messages(
-        args.prompt,
-        {
-          model: sessionModels.get(args.sessionId) ?? DEFAULT_MODEL,
-          resume: args.sessionId,
-          includePartialMessages: true,
-        },
-        controller,
-        signal,
-      )) {
-        const event = toStreamMessage(msg, args.sessionId);
-        if (!event) continue;
-        if (event.type === "result") complete = true;
-        yield event;
+      const { sessionId, prompt } = args;
+      required(prompt, "prompt");
+      checkSession(sessionId);
+      const model = sessionModels.get(sessionId);
+      if (!model) throw error("Session not found.", "SESSION_NOT_FOUND");
+      busy.add(sessionId);
+
+      // One backpressured channel for SDK output and callbacks that can
+      // arrive while the SDK iterator is waiting for a permission decision.
+      const channel = new TransformStream<StreamMessage, StreamMessage>();
+      const writer = channel.writable.getWriter();
+      const reader = channel.readable.getReader();
+      const canUseTool: CanUseTool = async (toolName, input, context) => {
+        const requestId = crypto.randomUUID();
+        const event: PermissionRequest = {
+          type: "permission_request",
+          requestId,
+          sessionId,
+          toolName,
+          input: JSON.stringify(input),
+        };
+        const abort = AbortSignal.any([controller.signal, context.signal]);
+        return new Promise((resolve) => {
+          const deny = () => decide(false);
+          function decide(allow: boolean, reason?: string | null) {
+            if (!pending.delete(requestId)) return;
+            abort.removeEventListener("abort", deny);
+            resolve(
+              allow
+                ? { behavior: "allow", updatedInput: input }
+                : { behavior: "deny", message: reason || "Permission denied." },
+            );
+          }
+          pending.set(requestId, decide);
+          if (abort.aborted) return deny();
+          abort.addEventListener("abort", deny, { once: true });
+          writer.write(event).catch(deny);
+        });
+      };
+
+      async function produce() {
+        try {
+          for await (const msg of messages(
+            prompt,
+            {
+              model,
+              resume: sessionId,
+              includePartialMessages: true,
+              canUseTool,
+            },
+            controller,
+            signal,
+          )) {
+            const event = toStreamMessage(msg, sessionId);
+            if (!event) continue;
+            if (event.type === "result") return event;
+            await writer.write(event);
+          }
+          if (!controller.signal.aborted)
+            throw error("The agent returned no result.", "AGENT_NO_RESULT");
+        } catch (exc) {
+          if (!controller.signal.aborted) await writer.abort(exc);
+        } finally {
+          await writer.close().catch(() => {});
+        }
       }
-      if (!complete && !controller.signal.aborted) {
-        throw error("The agent returned no result.", "AGENT_NO_RESULT");
+      const producer = produce();
+      let terminal;
+      try {
+        while (true) {
+          const item = await reader.read();
+          if (item.done) break;
+          yield item.value;
+        }
+        terminal = await producer;
+      } finally {
+        controller.abort();
+        await reader.cancel().catch(() => {});
+        await producer;
+        busy.delete(sessionId);
       }
+      if (terminal) yield terminal;
     })();
     return {
       [Symbol.asyncIterator]() {
@@ -179,7 +300,13 @@ export function createAgent(openQuery: OpenQuery = query) {
     };
   }
 
-  return { createSession, runPrompt, sendMessage };
+  return {
+    createSession,
+    runPrompt,
+    sendMessage,
+    resumeSession,
+    respondPermission,
+  };
 }
 
 export const SUPPORTED_MODELS = [

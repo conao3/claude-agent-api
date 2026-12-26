@@ -14,7 +14,21 @@ from strawberry.fastapi import GraphQLRouter
 
 from .client import ClaudeAgentClient
 from .config import get_claude_cli_path
-from .schema import schema
+from .schema import StreamError, schema
+
+
+class AgentTransportHandler(GraphQLRouter.graphql_transport_ws_handler_class):
+    async def _send_result_stream(self, operation, result_source):
+        # Strawberry represents source exceptions as execution results.
+        # graphql-transport-ws uses a terminal error frame for these.
+        async def results():
+            async for result in result_source:
+                if result.errors and isinstance(result.errors[0], StreamError):
+                    await operation.send_initial_errors(result.errors)
+                    return
+                yield result
+
+        await super()._send_result_stream(operation, results())
 
 
 def is_allowed_origin(headers: Headers, allowed: set[str]) -> bool:
@@ -95,6 +109,8 @@ def create_app(
     app.add_middleware(OriginMiddleware, allowed=allowed)
 
     class AgentRouter(GraphQLRouter):
+        graphql_transport_ws_handler_class = AgentTransportHandler
+
         def is_websocket_origin_allowed(self, request, origin: str) -> bool:
             return is_allowed_origin(request.headers, allowed)
 

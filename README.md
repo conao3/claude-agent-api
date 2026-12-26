@@ -115,6 +115,34 @@ mutation {
 }
 ```
 
+#### resumeSession
+
+Register a saved SDK conversation in the server's current project before calling `sendMessage`. This lookup sends no prompt. Sessions created on this server keep their model. Sessions loaded from disk use the server default. An unknown ID returns `SESSION_NOT_FOUND`. Only one turn per session can run at once. Starting another turn or resuming an active session returns `SESSION_BUSY`.
+
+```graphql
+mutation {
+  resumeSession(sessionId: "saved-session-id") {
+    sessionId
+  }
+}
+```
+
+#### respondPermission
+
+When the SDK asks to use a tool, `sendMessage` emits a `PermissionRequest` with a unique `requestId`, a tool name and JSON-encoded input. Review the input before approving it. Send a separate mutation to the same server while keeping the subscription open. An approval applies once to the original input. A denial passes the optional reason to the SDK.
+
+```graphql
+mutation {
+  respondPermission(
+    requestId: "request-id"
+    allow: false
+    reason: "Private file"
+  )
+}
+```
+
+The mutation returns `true` for an accepted decision. Unknown, duplicate and expired IDs return `PERMISSION_NOT_FOUND`. Closing the stream invalidates its pending requests. Only expose these unauthenticated servers to trusted callers who may inspect tool inputs and approve actions.
+
 #### runPrompt
 
 Execute a prompt and get the result (non-streaming).
@@ -145,19 +173,20 @@ Send a message and receive streaming responses.
 
 **Arguments:**
 
-- `sessionId` (required): Session ID from createSession
+- `sessionId` (required): Session ID from createSession or resumeSession
 - `prompt` (required): The prompt to send
 
 **Returns:** Union type of:
 
 - `AssistantMessage` - Assistant responses
 - `UserMessage` / `UserMessageReplay` - User messages
+- `PermissionRequest` - Tool approval required
 - `ResultMessage` - Final result with cost and duration
 - `SystemMessage` - System messages
 - `PartialAssistantMessage` - Streaming partial messages
 - `CompactBoundaryMessage` - Conversation compaction boundary
 
-A streamed SDK result can report a failed turn through `ResultMessage.isError`. A transport error or a missing terminal result instead ends the operation with a GraphQL error. Agent error responses expose stable codes such as `BAD_USER_INPUT`, `AGENT_ERROR`, or `AGENT_NO_RESULT`, not raw SDK diagnostics. To stop receiving events and release the active turn, complete the subscription or close its WebSocket. Closing a WebSocket also interrupts its running mutations. Python only resumes sessions created by the current server/client instance and rejects concurrent turns on the same session.
+Both servers implement the [shared schema](schema.graphql). Events arrive in order through the first `ResultMessage`, followed by completion. A failed turn has `isError: true` and a null result. An SDK exception or missing terminal result ends the subscription with an error frame carrying `AGENT_ERROR` or `AGENT_NO_RESULT`. Blank prompts and IDs return `BAD_USER_INPUT`. Complete the subscription or close its WebSocket to stop a turn.
 
 **Example:**
 
@@ -168,6 +197,13 @@ subscription {
     prompt: "List files in current directory"
   ) {
     __typename
+    ... on PermissionRequest {
+      type
+      sessionId
+      requestId
+      toolName
+      input
+    }
     ... on AssistantMessage {
       type
       uuid
@@ -378,7 +414,7 @@ make python-run ARGS='interactive'
 
 ```python
 from contextlib import aclosing
-from claude_agent_api import ClaudeAgentClient, AssistantMessage, ResultMessage
+from claude_agent_api import ClaudeAgentClient, AssistantMessage, PermissionRequest, ResultMessage
 
 client = ClaudeAgentClient(timeout=60)
 
@@ -392,6 +428,8 @@ async with aclosing(client.send_message(session.session_id, "What is 2+2?")) as 
     async for message in messages:
         if isinstance(message, AssistantMessage):
             print(message.message)
+        elif isinstance(message, PermissionRequest):
+            client.respond_permission(message.request_id, False, "No tools needed")
         elif isinstance(message, ResultMessage):
             print(f"Cost: ${message.total_cost_usd}")
 

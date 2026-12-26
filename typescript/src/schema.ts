@@ -1,5 +1,10 @@
 import SchemaBuilder from "@pothos/core";
-import { createAgent, SUPPORTED_MODELS, type SystemEvent } from "./agent";
+import {
+  createAgent,
+  SUPPORTED_MODELS,
+  type PermissionRequest,
+  type SystemEvent,
+} from "./agent";
 import type {
   SDKAssistantMessage,
   SDKUserMessage,
@@ -11,8 +16,9 @@ import type {
 
 export function createSchema(agent = createAgent()) {
   const builder = new SchemaBuilder<{
+    DefaultFieldNullability: false;
     Context: { request?: { signal: AbortSignal } };
-  }>({});
+  }>({ defaultFieldNullability: false });
 
   const SessionResultType = builder.objectRef<{
     sessionId: string;
@@ -77,7 +83,9 @@ export function createSchema(agent = createAgent()) {
     }),
   });
 
-  const UserMessageType = builder.objectRef<SDKUserMessage>("UserMessage");
+  const UserMessageType = builder.objectRef<
+    SDKUserMessage & { session_id: string }
+  >("UserMessage");
 
   UserMessageType.implement({
     fields: (t) => ({
@@ -167,8 +175,21 @@ export function createSchema(agent = createAgent()) {
     }),
   });
 
+  const PermissionRequestType = builder
+    .objectRef<PermissionRequest>("PermissionRequest")
+    .implement({
+      fields: (t) => ({
+        type: t.exposeString("type"),
+        sessionId: t.exposeString("sessionId"),
+        requestId: t.exposeString("requestId"),
+        toolName: t.exposeString("toolName"),
+        input: t.exposeString("input"),
+      }),
+    });
+
   const MessageUnion = builder.unionType("Message", {
     types: [
+      PermissionRequestType,
       AssistantMessageType,
       UserMessageType,
       UserMessageReplayType,
@@ -178,6 +199,7 @@ export function createSchema(agent = createAgent()) {
       CompactBoundaryMessageType,
     ],
     resolveType: (msg) => {
+      if (msg.type === "permission_request") return "PermissionRequest";
       if (msg.type === "assistant") return "AssistantMessage";
       if (msg.type === "user") {
         if ("isReplay" in msg && msg.isReplay) return "UserMessageReplay";
@@ -214,6 +236,19 @@ export function createSchema(agent = createAgent()) {
 
   builder.mutationType({
     fields: (t) => ({
+      resumeSession: t.field({
+        type: SessionResultType,
+        args: { sessionId: t.arg.string({ required: true }) },
+        resolve: (_, args) => agent.resumeSession(args.sessionId),
+      }),
+      respondPermission: t.boolean({
+        args: {
+          requestId: t.arg.string({ required: true }),
+          allow: t.arg.boolean({ required: true }),
+          reason: t.arg.string(),
+        },
+        resolve: (_, args) => agent.respondPermission(args),
+      }),
       createSession: t.field({
         type: SessionResultType,
         args: {

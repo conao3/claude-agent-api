@@ -3,7 +3,7 @@ from contextlib import aclosing
 
 from .client import DEFAULT_MODEL, AgentOperationError, ClaudeAgentClient
 from .config import get_claude_cli_path
-from .models import AssistantMessage, ResultMessage
+from .models import AssistantMessage, PermissionRequest, ResultMessage
 
 
 async def run_prompt_command(
@@ -37,6 +37,13 @@ async def interactive_mode(client: ClaudeAgentClient, model: str | None = None):
                     if isinstance(message, AssistantMessage):
                         if message.message:
                             print(message.message)
+                    elif isinstance(message, PermissionRequest):
+                        answer = input(
+                            f"Allow {message.tool_name} {message.input}? [y/N] "
+                        )
+                        client.respond_permission(
+                            message.request_id, answer.lower() == "y"
+                        )
                     elif isinstance(message, ResultMessage):
                         if message.result:
                             print(f"\nResult: {message.result}")
