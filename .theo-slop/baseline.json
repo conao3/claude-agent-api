@@ -1,0 +1,170 @@
+{
+  "base": "3c96e43107bb68e359509a9cb0c3fa61d5375a85",
+  "environment": "Linux x86_64, Bun 1.5.0, CPython 3.13.5, uv 0.13.9",
+  "method": "Sequential fresh processes after locked installs. perf_counter_ns around subprocess.run with captured output, including startup. TypeScript first. Shared VM with concurrent audit work.",
+  "commands": {
+    "typescript": "cd typescript && bun run test",
+    "python": "cd python && uv run --locked python -m unittest discover -s tests"
+  },
+  "tests_per_run": 24,
+  "passed": 240,
+  "failed": 0,
+  "flakes_observed": [],
+  "median_wall_seconds": {
+    "python": 1.132236229,
+    "typescript": 15.258466603999999,
+    "total": 16.388225604
+  },
+  "runs": [
+    {
+      "run": 1,
+      "typescript": {
+        "wall_seconds": 15.334726078,
+        "passed": 12,
+        "exit_code": 0,
+        "sse_ms": 15006.9
+      },
+      "python": {
+        "wall_seconds": 1.167260286,
+        "passed": 12,
+        "exit_code": 0
+      },
+      "total_seconds": 16.501986364
+    },
+    {
+      "run": 2,
+      "typescript": {
+        "wall_seconds": 15.224576253,
+        "passed": 12,
+        "exit_code": 0,
+        "sse_ms": 15007.02
+      },
+      "python": {
+        "wall_seconds": 1.119698402,
+        "passed": 12,
+        "exit_code": 0
+      },
+      "total_seconds": 16.344274655
+    },
+    {
+      "run": 3,
+      "typescript": {
+        "wall_seconds": 15.332055656,
+        "passed": 12,
+        "exit_code": 0,
+        "sse_ms": 15009.02
+      },
+      "python": {
+        "wall_seconds": 1.144774056,
+        "passed": 12,
+        "exit_code": 0
+      },
+      "total_seconds": 16.476829712
+    },
+    {
+      "run": 4,
+      "typescript": {
+        "wall_seconds": 15.257827053,
+        "passed": 12,
+        "exit_code": 0,
+        "sse_ms": 15010.49
+      },
+      "python": {
+        "wall_seconds": 1.1743495,
+        "passed": 12,
+        "exit_code": 0
+      },
+      "total_seconds": 16.432176553
+    },
+    {
+      "run": 5,
+      "typescript": {
+        "wall_seconds": 15.271172461,
+        "passed": 12,
+        "exit_code": 0,
+        "sse_ms": 15007.86
+      },
+      "python": {
+        "wall_seconds": 1.237023609,
+        "passed": 12,
+        "exit_code": 0
+      },
+      "total_seconds": 16.50819607
+    },
+    {
+      "run": 6,
+      "typescript": {
+        "wall_seconds": 15.265060406,
+        "passed": 12,
+        "exit_code": 0,
+        "sse_ms": 15008.65
+      },
+      "python": {
+        "wall_seconds": 1.169982237,
+        "passed": 12,
+        "exit_code": 0
+      },
+      "total_seconds": 16.435042643
+    },
+    {
+      "run": 7,
+      "typescript": {
+        "wall_seconds": 15.259106155,
+        "passed": 12,
+        "exit_code": 0,
+        "sse_ms": 15024.32
+      },
+      "python": {
+        "wall_seconds": 1.040683546,
+        "passed": 12,
+        "exit_code": 0
+      },
+      "total_seconds": 16.299789701
+    },
+    {
+      "run": 8,
+      "typescript": {
+        "wall_seconds": 15.235812724,
+        "passed": 12,
+        "exit_code": 0,
+        "sse_ms": 15010.38
+      },
+      "python": {
+        "wall_seconds": 0.97942699,
+        "passed": 12,
+        "exit_code": 0
+      },
+      "total_seconds": 16.215239714
+    },
+    {
+      "run": 9,
+      "typescript": {
+        "wall_seconds": 15.226162369,
+        "passed": 12,
+        "exit_code": 0,
+        "sse_ms": 15007.53
+      },
+      "python": {
+        "wall_seconds": 0.961806672,
+        "passed": 12,
+        "exit_code": 0
+      },
+      "total_seconds": 16.187969041
+    },
+    {
+      "run": 10,
+      "typescript": {
+        "wall_seconds": 15.239840892,
+        "passed": 12,
+        "exit_code": 0,
+        "sse_ms": 15012.8
+      },
+      "python": {
+        "wall_seconds": 1.031292428,
+        "passed": 12,
+        "exit_code": 0
+      },
+      "total_seconds": 16.27113332
+    }
+  ]
+}

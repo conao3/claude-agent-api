@@ -1,0 +1,209 @@
+Base 3c96e43107bb68e359509a9cb0c3fa61d5375a85
+Python claude_agent_api.__all__ (models include aliases and defaults)
+AgentOperationError (message: str, code: str = 'AGENT_ERROR') -> None
+AssistantMessage
+  type annotation=Literal['assistant'] required=True
+  uuid annotation=str required=True
+  session_id annotation=str required=True alias='sessionId' alias_priority=2
+  parent_tool_use_id annotation=Union[str, NoneType] required=False default=None alias='parentToolUseId' alias_priority=2
+  message annotation=str required=True
+ClaudeAgentClient (model: str = 'claude-sonnet-4-5-20250929', cli_path: str | None = None, *, timeout: float | None = None) -> None
+  async create_session (self, model: str | None = None) -> claude_agent_api.models.SessionResult
+  async run_prompt (self, prompt: str, model: str | None = None) -> claude_agent_api.models.PromptResult
+  async resume_session (self, session_id: str) -> claude_agent_api.models.SessionResult
+  respond_permission (self, request_id: str, allow: bool, reason: str | None = None) -> bool
+  async send_message (self, session_id: str, prompt: str) -> collections.abc.AsyncGenerator[claude_agent_api.models.PermissionRequest | claude_agent_api.models.AssistantMessage | claude_agent_api.models.UserMessage | claude_agent_api.models.UserMessageReplay | claude_agent_api.models.ResultMessage | claude_agent_api.models.SystemMessage | claude_agent_api.models.PartialAssistantMessage | claude_agent_api.models.CompactBoundaryMessage]
+  async close (self) -> None
+CompactBoundaryMessage
+  type annotation=Literal['system'] required=True
+  subtype annotation=Literal['compact_boundary'] required=True
+  uuid annotation=str required=True
+  session_id annotation=str required=True alias='sessionId' alias_priority=2
+Message = claude_agent_api.models.PermissionRequest | claude_agent_api.models.AssistantMessage | claude_agent_api.models.UserMessage | claude_agent_api.models.UserMessageReplay | claude_agent_api.models.ResultMessage | claude_agent_api.models.SystemMessage | claude_agent_api.models.PartialAssistantMessage | claude_agent_api.models.CompactBoundaryMessage
+ModelInfo
+  value annotation=str required=True
+  display_name annotation=str required=True alias='displayName' alias_priority=2
+  description annotation=str required=True
+PartialAssistantMessage
+  type annotation=Literal['stream_event'] required=True
+  uuid annotation=str required=True
+  session_id annotation=str required=True alias='sessionId' alias_priority=2
+  parent_tool_use_id annotation=Union[str, NoneType] required=False default=None alias='parentToolUseId' alias_priority=2
+PermissionRequest
+  type annotation=Literal['permission_request'] required=False default='permission_request'
+  request_id annotation=str required=True alias='requestId' alias_priority=2
+  session_id annotation=str required=True alias='sessionId' alias_priority=2
+  tool_name annotation=str required=True alias='toolName' alias_priority=2
+  input annotation=str required=True
+PromptResult
+  result annotation=str required=True
+  session_id annotation=str required=True alias='sessionId' alias_priority=2
+  total_cost_usd annotation=float required=True alias='totalCostUsd' alias_priority=2
+  duration_ms annotation=float required=True alias='durationMs' alias_priority=2
+ResultMessage
+  type annotation=Literal['result'] required=True
+  subtype annotation=str required=True
+  uuid annotation=str required=True
+  session_id annotation=str required=True alias='sessionId' alias_priority=2
+  duration_ms annotation=float required=True alias='durationMs' alias_priority=2
+  duration_api_ms annotation=float required=True alias='durationApiMs' alias_priority=2
+  is_error annotation=bool required=True alias='isError' alias_priority=2
+  num_turns annotation=int required=True alias='numTurns' alias_priority=2
+  total_cost_usd annotation=float required=True alias='totalCostUsd' alias_priority=2
+  result annotation=Union[str, NoneType] required=False default=None
+SessionResult
+  session_id annotation=str required=True alias='sessionId' alias_priority=2
+SystemMessage
+  type annotation=Literal['system'] required=True
+  subtype annotation=str required=True
+  uuid annotation=str required=True
+  session_id annotation=str required=True alias='sessionId' alias_priority=2
+UserMessage
+  type annotation=Literal['user'] required=True
+  uuid annotation=Union[str, NoneType] required=False default=None
+  session_id annotation=str required=True alias='sessionId' alias_priority=2
+  parent_tool_use_id annotation=Union[str, NoneType] required=False default=None alias='parentToolUseId' alias_priority=2
+UserMessageReplay
+  type annotation=Literal['user'] required=True
+  uuid annotation=str required=True
+  session_id annotation=str required=True alias='sessionId' alias_priority=2
+  parent_tool_use_id annotation=Union[str, NoneType] required=False default=None alias='parentToolUseId' alias_priority=2
+AgentOperationError.code: str
+server.app: FastAPI
+server.create_app (client: claude_agent_api.client.ClaudeAgentClient | None = None, *, allowed_origins: list[str] | None = None) -> fastapi.applications.FastAPI
+
+Python commands
+claude-agent-api [--model MODEL] [--cli-path PATH] [--timeout SECONDS]
+  prompt PROMPT | interactive | message SESSION_ID PROMPT (usage error, exit 2)
+claude-agent-server (port 4001)
+CLAUDE_CLI_PATH overrides PATH discovery.
+
+Bun package export ./src/index.ts (port 4000)
+
+export function startServer(
+  options: {
+    schema?: typeof schema;
+    port?: number;
+    hostname?: string;
+    allowedOrigins?: readonly string[];
+  } = {},
+) -> Bun server
+
+Both servers default to 127.0.0.1
+CLAUDE_AGENT_API_HOST, CLAUDE_AGENT_API_ALLOWED_ORIGINS (comma separated)
+GET /health -> 200 {"status":"ok"}
+/graphql HTTP and WebSocket (graphql-transport-ws), Bun also serves SSE
+Error codes AGENT_ERROR, AGENT_NO_RESULT, BAD_USER_INPUT, SESSION_BUSY,
+SESSION_NOT_FOUND, PERMISSION_NOT_FOUND. Python client also AGENT_TIMEOUT.
+
+Shared GraphQL SDL
+type AssistantMessage {
+  message: String!
+  parentToolUseId: String
+  sessionId: String!
+  type: String!
+  uuid: String!
+}
+
+type CompactBoundaryMessage {
+  sessionId: String!
+  subtype: String!
+  type: String!
+  uuid: String!
+}
+
+union Message =
+  | AssistantMessage
+  | CompactBoundaryMessage
+  | PartialAssistantMessage
+  | PermissionRequest
+  | ResultMessage
+  | SystemMessage
+  | UserMessage
+  | UserMessageReplay
+
+type ModelInfo {
+  description: String!
+  displayName: String!
+  value: String!
+}
+
+type Mutation {
+  createSession(model: String): SessionResult!
+  respondPermission(
+    allow: Boolean!
+    reason: String
+    requestId: String!
+  ): Boolean!
+  resumeSession(sessionId: String!): SessionResult!
+  runPrompt(model: String, prompt: String!): PromptResult!
+}
+
+type PartialAssistantMessage {
+  parentToolUseId: String
+  sessionId: String!
+  type: String!
+  uuid: String!
+}
+
+type PermissionRequest {
+  input: String!
+  requestId: String!
+  sessionId: String!
+  toolName: String!
+  type: String!
+}
+
+type PromptResult {
+  durationMs: Float!
+  result: String!
+  sessionId: String!
+  totalCostUsd: Float!
+}
+
+type Query {
+  hello(name: String): String!
+  supportedModels: [ModelInfo!]!
+}
+
+type ResultMessage {
+  durationApiMs: Float!
+  durationMs: Float!
+  isError: Boolean!
+  numTurns: Int!
+  result: String
+  sessionId: String!
+  subtype: String!
+  totalCostUsd: Float!
+  type: String!
+  uuid: String!
+}
+
+type SessionResult {
+  sessionId: String!
+}
+
+type Subscription {
+  sendMessage(prompt: String!, sessionId: String!): Message!
+}
+
+type SystemMessage {
+  sessionId: String!
+  subtype: String!
+  type: String!
+  uuid: String!
+}
+
+type UserMessage {
+  parentToolUseId: String
+  sessionId: String!
+  type: String!
+  uuid: String
+}
+
+type UserMessageReplay {
+  parentToolUseId: String
+  sessionId: String!
+  type: String!
+  uuid: String!
+}

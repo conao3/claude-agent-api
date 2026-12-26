@@ -1,0 +1,52 @@
+{
+  "base": "3c96e43107bb68e359509a9cb0c3fa61d5375a85",
+  "stage": 1,
+  "status": "pending independent review",
+  "findings": [
+    {
+      "id": "A1",
+      "category": "bug",
+      "path": "python/src/claude_agent_api/client.py",
+      "line": 281,
+      "title": "Python can invert the user replay type",
+      "evidence": "Pass a user event with uuid m, session_id saved and message.content x through claude_agent_sdk._internal.message_parser.parse_message, then ClaudeAgentClient._to_message(msg, 'saved'). With isReplay true and no origin it returned UserMessage. With isReplay false and origin.kind human it returned UserMessageReplay.",
+      "verification": "SDK 0.2.200 drops isReplay and exposes turn origin. TypeScript schema.ts:205 checks isReplay. Verify which replay markers survive real SDK ingestion before changing the mapping. Add paired fixtures for both cases."
+    },
+    {
+      "id": "A2",
+      "category": "bug",
+      "path": "python/src/claude_agent_api/cli.py",
+      "line": 47,
+      "title": "Interactive output hides failed turns",
+      "evidence": "Patch ClaudeSDKClient with test_agent.FakeSDK([result()], [result(failed=True)]) and input with test then exit. interactive_mode printed only Cost: $0.000000, Duration: 1ms for that turn. The client correctly suppressed the result body.",
+      "verification": "Check is_error and subtype. Compare output against an empty successful result and require a failure indication without raw SDK details."
+    },
+    {
+      "id": "A3",
+      "category": "behavior",
+      "path": "typescript/src/agent.ts",
+      "line": 126,
+      "title": "One-shot operations keep reading after a result",
+      "evidence": "At lines 126 and 145 inject a createAgent async generator yielding a successful result with session_id s followed by a throw. Both createSession({}) and runPrompt({prompt:'x'}) returned AGENT_ERROR. The streaming producer returns on the first result. Python _turn breaks there too.",
+      "verification": "Confirm whether the SDK guarantees a single terminal result for one-shot queries. If so, stop there and verify iterator cleanup. The README explicitly guarantees this for subscriptions only."
+    },
+    {
+      "id": "A4",
+      "category": "test_polling",
+      "path": "typescript/src/server.test.ts",
+      "line": 142,
+      "title": "WebSocket frame retrieval polls every 10 ms",
+      "evidence": "nextFrame checks a buffered array up to 100 times and sleeps on each miss. The listener at lines 135-137 already knows when a frame arrives. This wait runs in the test consumer.",
+      "verification": "Use a buffered event reader with a bounded timeout. Verify bursts preserve frame order, error assertions and cleanup."
+    },
+    {
+      "id": "A5",
+      "category": "redundancy",
+      "path": "python/src/claude_agent_api/config.py",
+      "line": 10,
+      "title": "CLI discovery repeats the missing-path case",
+      "evidence": "After the environment override, shutil.which('claude') already returns a path or None. The local truth check and final None duplicate that contract.",
+      "verification": "Return the lookup directly after the override. Check override, PATH hit and PATH miss."
+    }
+  ]
+}
