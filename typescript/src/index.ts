@@ -43,7 +43,7 @@ export function startServer(
   return Bun.serve({
     port: options.port ?? 4000,
     hostname:
-      options.hostname ?? (process.env.CLAUDE_AGENT_API_HOST || undefined),
+      options.hostname ?? (process.env.CLAUDE_AGENT_API_HOST || "127.0.0.1"),
     websocket: makeHandler({
       schema: activeSchema,
       // graphql-ws only returns subscriptions when a socket closes. The signal

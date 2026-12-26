@@ -8,6 +8,18 @@ from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketDenialResponse
 
 
+class BindTests(unittest.TestCase):
+    def test_bind_host(self):
+        with patch.dict(os.environ), patch("uvicorn.run") as run:
+            os.environ.pop("CLAUDE_AGENT_API_HOST", None)
+            server.main()
+            run.assert_called_once_with(server.app, host="127.0.0.1", port=4001)
+
+            os.environ["CLAUDE_AGENT_API_HOST"] = "0.0.0.0"
+            server.main()
+            run.assert_called_with(server.app, host="0.0.0.0", port=4001)
+
+
 class OriginTests(unittest.TestCase):
     def test_http_and_websocket(self):
         trusted = "https://ui.example"

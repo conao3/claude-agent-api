@@ -113,7 +113,7 @@ app = create_app()
 def main() -> None:
     import uvicorn
 
-    uvicorn.run(app, host=os.getenv("CLAUDE_AGENT_API_HOST") or "0.0.0.0", port=4001)
+    uvicorn.run(app, host=os.getenv("CLAUDE_AGENT_API_HOST") or "127.0.0.1", port=4001)
 
 
 if __name__ == "__main__":

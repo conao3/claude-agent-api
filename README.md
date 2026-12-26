@@ -69,7 +69,9 @@ Server runs on:
 - HTTP: http://localhost:4000/graphql
 - WebSocket: ws://localhost:4000/graphql (subprotocol: `graphql-transport-ws`)
 
-Both servers expose `GET /health` with HTTP 200 and `{"status":"ok"}`. This is a liveness check only: it does not start the SDK, check credentials, or make an agent request. These development servers do not authenticate callers. Keep them on a trusted local network or behind an appropriate access boundary.
+Both servers bind to `127.0.0.1` by default. To listen on all IPv4 interfaces, set `CLAUDE_AGENT_API_HOST=0.0.0.0` before starting either server. These development servers do not authenticate callers. Only enable network access on a trusted network or behind an appropriate access boundary.
+
+Both servers expose `GET /health` with HTTP 200 and `{"status":"ok"}`. This is a liveness check only: it does not start the SDK, check credentials, or make an agent request.
 
 ## API
 

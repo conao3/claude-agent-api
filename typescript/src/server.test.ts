@@ -5,6 +5,22 @@ import { createAgent } from "./agent";
 import { createSchema } from "./schema";
 import { startServer } from "./index";
 
+test("binds to loopback unless all interfaces are explicitly requested", async () => {
+  const previous = process.env.CLAUDE_AGENT_API_HOST;
+  try {
+    delete process.env.CLAUDE_AGENT_API_HOST;
+    await using local = startServer({ port: 0 });
+    expect(local.hostname).toBe("127.0.0.1");
+
+    process.env.CLAUDE_AGENT_API_HOST = "0.0.0.0";
+    await using shared = startServer({ port: 0 });
+    expect(shared.hostname).toBe("0.0.0.0");
+  } finally {
+    if (previous === undefined) delete process.env.CLAUDE_AGENT_API_HOST;
+    else process.env.CLAUDE_AGENT_API_HOST = previous;
+  }
+});
+
 const assistant = {
   type: "assistant",
   uuid: "message",
