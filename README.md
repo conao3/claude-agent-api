@@ -45,10 +45,10 @@ curl -s http://127.0.0.1:8000/graphql \
 
 ### Implementations
 
-| Directory | Stack | Transport |
-| --- | --- | --- |
-| `python/` | FastAPI, Strawberry, `claude-agent-sdk` | HTTP `/graphql`, WebSocket `graphql-transport-ws`, `GET /health` |
-| `typescript/` | Bun, GraphQL Yoga, Pothos | HTTP `/graphql`, WebSocket `graphql-transport-ws`, `GET /health` |
+| Directory     | Stack                                   | Transport                                                        |
+| ------------- | --------------------------------------- | ---------------------------------------------------------------- |
+| `python/`     | FastAPI, Strawberry, `claude-agent-sdk` | HTTP `/graphql`, WebSocket `graphql-transport-ws`, `GET /health` |
+| `typescript/` | Bun, GraphQL Yoga, Pothos               | HTTP `/graphql`, WebSocket `graphql-transport-ws`, `GET /health` |
 
 Both implementations conform to the same root `schema.graphql` contract.
 
